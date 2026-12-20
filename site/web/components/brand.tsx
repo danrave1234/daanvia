@@ -16,7 +16,6 @@ export function Wordmark() {
     <span className="wordmark">
       <Mark size={30} />
       <span>daanvia</span>
-      <span className="beta">Beta</span>
     </span>
   );
 }
@@ -119,6 +118,7 @@ const paths: Record<string, React.ReactNode> = {
       <path d="M5 19h14" />
     </>
   ),
+  play: <path d="M8 5.5v13l11-6.5z" />,
   shield: (
     <>
       <path d="M12 3.5 19 6v6c0 4.2-3 7.2-7 8.5-4-1.3-7-4.3-7-8.5V6z" />

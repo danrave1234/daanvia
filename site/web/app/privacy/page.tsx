@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { Wordmark } from '@/components/brand';
-import { REPO_URL } from '@/lib/release';
+import { REPO_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Privacy',
@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const UPDATED = '17 November 2026';
+const UPDATED = '20 December 2026';
 
 export default function Privacy() {
   return (
@@ -26,7 +26,7 @@ export default function Privacy() {
       <main id="main" className="wrap section doc">
         <p className="eyebrow">Privacy</p>
         <h1 className="h2">What Daanvia keeps, and what it sends</h1>
-        <p className="fine">Updated {UPDATED}. This covers the Daanvia Beta Android app and this website.</p>
+        <p className="fine">Updated {UPDATED}. This covers the Daanvia Android app and this website.</p>
 
         <h2>In short</h2>
         <p>
@@ -69,15 +69,15 @@ export default function Privacy() {
             is still there, and looks up fuel stops around a rounded position.
           </li>
           <li>
-            <strong>Map downloads and app updates</strong> come from the Daanvia releases on GitHub.
+            <strong>Map downloads</strong> come from the Daanvia map releases on GitHub. App updates come from Google Play.
           </li>
           <li>
             <strong>Google Maps</strong>, only if you tap the option to search there: your search opens in Google Maps.
           </li>
           <li>
-            <strong>Diagnostics</strong> (during the beta; turn it off in Settings › Help › Send diagnostics to the developer). Every few
-            minutes the app sends its connection and ride log, with the app version, the phone model, the Android version and a random id
-            made for this install. Each line is cleaned before it leaves the phone: it never includes where you are or where you’re going,
+            <strong>Diagnostics</strong> (turn it off in Settings › Help › Send diagnostics to the developer). Every few minutes the app
+            sends its connection and ride log, and a report if it crashes, with the app version, the phone model, the Android version and
+            a random id made for this install. Each line is cleaned before it leaves the phone: it never includes where you are or where you’re going,
             passwords or device addresses. The log is stored on Cloudflare, used only to fix problems, and deleted after 30 days.
           </li>
           <li>

@@ -1,15 +1,13 @@
 import type { NextConfig } from 'next';
 
-const DOWNLOAD_URL = process.env.NEXT_PUBLIC_DOWNLOAD_URL || 'https://daanvia-download.danravekeh123.workers.dev/';
-
 const config: NextConfig = {
   // This app lives inside the Android repo; keep Next from treating a parent folder as the workspace root.
   turbopack: { root: __dirname },
   outputFileTracingRoot: __dirname,
   reactStrictMode: true,
   poweredByHeader: false,
-  // Short shareable link: daanvia…/download goes to the download Worker, which streams the APK.
-  redirects: async () => [{ source: '/download', destination: DOWNLOAD_URL, permanent: false }],
+  // /download used to stream the free beta APK. Links already shared now land on the Get section (Google Play).
+  redirects: async () => [{ source: '/download', destination: '/#install', permanent: false }],
   headers: async () => [
     {
       source: '/(.*)',

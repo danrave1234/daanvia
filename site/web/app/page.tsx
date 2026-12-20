@@ -1,12 +1,8 @@
 import { Icon, Mark, Wordmark, type IconName } from '@/components/brand';
+import { GetButton } from '@/components/get-button';
 import { Clip, Film } from '@/components/media';
-import { DownloadButton, ReleaseProvider, VersionLine } from '@/components/live-release';
 import { media } from '@/lib/media';
-import { DOWNLOAD_URL, REPO_URL, formatDate, latestRelease, parseNotes, type Release } from '@/lib/release';
-
-// The page is regenerated at most a minute after a release; the browser also re-checks the latest release on load
-// (components/live-release.tsx), so the version line and download buttons are never behind.
-export const revalidate = 60;
+import { CONTACT, PLAY_LIVE, REPO_URL } from '@/lib/site';
 
 type Shot = { kind: 'clip'; src: string; poster: string; alt: string } | { kind: 'image'; src: string; alt: string };
 
@@ -243,28 +239,18 @@ const small: { icon: IconName; title: string; body: React.ReactNode }[] = [
   },
   {
     icon: 'update',
-    title: 'Updates inside the app',
-    body: 'Settings › About checks for new versions, downloads them and checks the file before Android installs it.',
+    title: 'Updates from Google Play',
+    body: 'Google Play keeps Daanvia up to date like your other apps. One payment covers every update.',
   },
 ];
 
 const installSteps: React.ReactNode[] = [
   <>
-    Open this page <strong>on your Android phone</strong> and tap <strong>Download for Android</strong>. Wi-Fi is best; the app is
-    about 15 MB.
-  </>,
-  <>
-    Open <strong>daanvia-…apk</strong> from the download notification or your Downloads folder. If Android says it can’t install
-    unknown apps from your browser, tap <strong>Settings</strong>, turn on <strong>Allow from this source</strong>, and go back.
-  </>,
-  <>
-    Tap <strong>Install</strong>. Daanvia isn’t on the Play Store yet, so Google Play Protect may say it doesn’t recognise the app:
-    tap <strong>More details › Install anyway</strong>.
+    Get Daanvia from <strong>Google Play</strong>: ₱99 once, with every update included. It’s about 15 MB, so Wi-Fi is best.
   </>,
   <>
     Open Daanvia. <strong>Get ready to ride</strong> asks for location and the rest on one screen. Then frame your area and tap{' '}
-    <strong>Download</strong>; after that it works without signal. Had the old Daanvia? Tap <strong>Move my maps and settings</strong>{' '}
-    instead, then uninstall Daanvia (old).
+    <strong>Download</strong>; after that it works without signal.
   </>,
   <>
     To pair your bike: park, close Carbit Ride, keep the <strong>Android QR screen</strong> open on the bike display, turn Wi-Fi on
@@ -286,47 +272,31 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: 'Android 10 or newer on a 64-bit phone, which is nearly every Android phone from the last several years. There’s no iPhone version yet.',
   },
   {
-    q: 'Do I need an account? Is it free?',
-    a: 'No account and no sign-in. The app is free to download here.',
+    q: 'Do I need an account? What does it cost?',
+    a: 'No account and no sign-in. Daanvia is ₱99 once on Google Play, and every update is included. No subscription and no ads.',
+  },
+  {
+    q: 'Can I try it before it’s out?',
+    a: (
+      <>
+        Daanvia is in a closed test on Google Play before launch. To join, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a> with the
+        Gmail address you use on your phone.
+      </>
+    ),
   },
   {
     q: 'What does Daanvia send off my phone?',
     a: (
       <>
         Your location, routes, saved places and bike pairing stay on the phone. With signal it fetches map tiles and online search
-        results, and during the beta it sends a diagnostics log you can turn off. The <a href="/privacy">privacy page</a> lists
+        results, and it sends a diagnostics log and crash reports you can turn off. The <a href="/privacy">privacy page</a> lists
         everything.
       </>
     ),
   },
   {
     q: 'How do I update?',
-    a: 'Settings › About › Check, or download again from this page and install it over Daanvia Beta. Your saved places and maps stay.',
-  },
-  {
-    q: 'I have the old Daanvia (0.8.1 or older). Can it update itself?',
-    a: (
-      <>
-        No. Its built-in updater can’t install the new app, because the new app has a different app id. Download Daanvia Beta from
-        this page, install it, then move your maps and settings across as below.
-      </>
-    ),
-  },
-  {
-    q: 'What does “Beta” mean?',
-    a: 'Daanvia Beta works for real riding: offline maps, routes, parking and the bike display are all in use every day. It is still being improved, so updates come often. If something goes wrong, Settings › Support and test tools › Share report helps get it fixed.',
-  },
-  {
-    q: 'I had Daanvia before 0.9.0. Why are there two apps now?',
-    a: (
-      <>
-        From 0.9.0 Daanvia is signed with a private key instead of a public test key, so Android installs it beside the old one,
-        which is renamed <strong>Daanvia (old)</strong>. Open <strong>Daanvia Beta</strong> and tap <strong>Move my maps and settings</strong>:
-        your maps, saved places, bike pairing, display fit and settings come across. When it says they moved, tap{' '}
-        <strong>Uninstall</strong> to remove Daanvia (old). You need free space for one more copy of your maps while both are
-        installed.
-      </>
-    ),
+    a: 'Google Play updates Daanvia like your other apps. Your saved places and maps stay.',
   },
   {
     q: 'Is it safe to use while riding?',
@@ -334,10 +304,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
   },
 ];
 
-export default async function Home() {
-  const rel = await latestRelease();
+export default function Home() {
   return (
-    <ReleaseProvider initial={rel}>
+    <>
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -350,11 +319,9 @@ export default async function Home() {
             <a href="#features">Features</a>
             <a href="#bike">Bike display</a>
             <a href="#videos">Videos</a>
-            <a href="#install">Install</a>
+            <a href="#install">Get it</a>
           </nav>
-          <a className="btn btn-sm" href={DOWNLOAD_URL} download>
-            Download
-          </a>
+          <GetButton small />
         </div>
       </header>
 
@@ -430,10 +397,6 @@ export default async function Home() {
               <figcaption>Daanvia in 40 seconds</figcaption>
             </figure>
             <figure>
-              <Film src={media(media('/media/tut-install.mp4'))} poster={media(media('/media/tut-install.webp'))} label="How to install the APK" />
-              <figcaption>Install the APK</figcaption>
-            </figure>
-            <figure>
               <Film src={media(media('/media/tut-area.mp4'))} poster={media(media('/media/tut-area.webp'))} label="How to download your map area" />
               <figcaption>Download your map area</figcaption>
             </figure>
@@ -447,7 +410,7 @@ export default async function Home() {
         <section id="install" className="wrap section" aria-labelledby="install-h">
           <div className="install">
             <div>
-              <p className="eyebrow">Install</p>
+              <p className="eyebrow">Get it</p>
               <h2 id="install-h" className="h2">
                 Get Daanvia on your phone
               </h2>
@@ -460,17 +423,15 @@ export default async function Home() {
                 ))}
               </ol>
             </div>
-            <aside className="get" aria-label="Download">
+            <aside className="get" aria-label="Get Daanvia">
               <Mark size={64} />
-              <p className="get-title">Daanvia Beta for Android</p>
-              <DownloadButton />
-              <VersionLine />
+              <p className="get-title">Daanvia for Android</p>
+              <GetButton />
+              <p className="version">{PLAY_LIVE ? '₱99 once on Google Play' : 'Out soon on Google Play · ₱99 once'}</p>
               <p className="fine">Android 10 or newer · 64-bit phones · about 15 MB · no account</p>
             </aside>
           </div>
         </section>
-
-        {rel && rel.notes.trim() && <WhatsNew rel={rel} />}
 
         <section className="wrap section" aria-labelledby="faq-h">
           <p className="eyebrow">Questions</p>
@@ -523,7 +484,7 @@ export default async function Home() {
               <a href="/privacy">Privacy</a>
               {' · '}
               <a href={REPO_URL} rel="noopener">
-                Source and releases on GitHub
+                Source on GitHub
               </a>
             </p>
           </div>
@@ -531,9 +492,9 @@ export default async function Home() {
       </footer>
 
       <div className="dock" aria-hidden={false}>
-        <DownloadButton compact />
+        <GetButton />
       </div>
-    </ReleaseProvider>
+    </>
   );
 }
 
@@ -543,24 +504,20 @@ function Hero() {
       <div className="hero-bg" aria-hidden />
       <div className="wrap hero-in">
         <div className="hero-copy">
-          <p className="eyebrow">Daanvia Beta · Android · offline · free</p>
+          <p className="eyebrow">Android · offline · ₱99 once on Google Play</p>
           <h1 id="hero-h">
             Ride anywhere in the Philippines. <span className="accent">No signal needed.</span>
           </h1>
           <p className="lead">
-            Daanvia Beta plans your route on the phone, finds the branch and the parking, and puts turn-by-turn directions on your QJ
+            Daanvia plans your route on the phone, finds the branch and the parking, and puts turn-by-turn directions on your QJ
             Motor / ATR 160 dashboard.
           </p>
-          <p className="beta-note">
-            <span className="beta">Beta</span> Ready for real rides and still being improved, with frequent updates.
-          </p>
           <div className="cta">
-            <DownloadButton />
+            <GetButton />
             <a className="btn btn-ghost" href="#videos">
               Watch the video
             </a>
           </div>
-          <VersionLine />
         </div>
         <div className="hero-visual">
           <div className="phone">
@@ -600,37 +557,5 @@ function FeatureRow({ f, flip }: { f: Feature; flip: boolean }) {
         )}
       </div>
     </article>
-  );
-}
-
-
-
-function WhatsNew({ rel }: { rel: Release }) {
-  const blocks = parseNotes(rel.notes);
-  return (
-    <section className="wrap section" aria-labelledby="new-h">
-      <p className="eyebrow">What’s new</p>
-      <h2 id="new-h" className="h2">
-        In version {rel.version}
-      </h2>
-      <div className="notes">
-        {blocks.map((b, i) => (
-          <div key={i} className="note">
-            {b.heading && <h3>{b.heading}</h3>}
-            <ul>
-              {b.items.map((it, j) => (
-                <li key={j}>{it}</li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-      <p className="fine">
-        {formatDate(rel.publishedAt) && <>Released {formatDate(rel.publishedAt)}. </>}
-        <a href={`${REPO_URL}/releases`} rel="noopener">
-          Earlier versions
-        </a>
-      </p>
-    </section>
   );
 }
