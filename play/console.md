@@ -22,6 +22,20 @@ Store listing text is in `listing/en-US/`, graphics in `graphics/`.
 - One payment covers the app and every update. No in-app purchases, so no billing code in the app.
 - Countries: start with the Philippines, then add others if riders ask.
 
+Done 2026-12-20:
+
+- Merchant account on the existing individual payments profile (legal name and Cebu City address from that
+  profile, tax status Personal). Public merchant profile: business name Dravee, website
+  https://daanvia-app.vercel.app, sells Computer Software, support email the public contact address, card
+  statement name "Daanvia" (buyers see "Google*Daanvia"). The legal address is shown publicly with the developer
+  details.
+- Price ₱99 saved for all 177 countries; Play converted the rest (for example USD 1.89 in Albania with 20% VAT).
+  Prices don't decide availability: the track's countries do.
+- 15% service fee: enrolled. Account group "Dravee" (Associated developer accounts) holds only this developer
+  account; both questions answered No (no other developer accounts, none with similar branding). The fee is 15%
+  instead of 30% on the first US$1M a year, from 2026-12-20.
+- Still open: no payout method yet (Payments profile › How you get paid).
+
 ## App details
 
 | Field | Value |
