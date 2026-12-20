@@ -76,6 +76,19 @@ declared.
 The Play build has no install-packages, delete-packages or battery-exemption permissions. Location is foreground
 only: no background-location form is needed.
 
+**Location permissions** (App content, appeared by 2026-12-20). Despite its URL (`background-location-permissions`)
+it asks about precise location: which user-facing features need `ACCESS_FINE_LOCATION` and, in up to 4000
+characters, why `ACCESS_COARSE_LOCATION` isn't enough. The Play release manifest has fine, coarse and extra-commands
+location, and no background location. Saved 2026-12-20, waiting in Publishing overview like the form above:
+
+- Feature: **Navigation** only.
+- Reason: "Daanvia is turn-by-turn motorcycle navigation. During a ride it matches the rider's position to the road
+  they are on, so it can announce each turn at the right moment, notice a missed turn and reroute, and show the next
+  turn and speed on the phone and the motorcycle's dashboard. Approximate location is only accurate to about 2 km.
+  That can't tell which street or junction the rider is on, so turn prompts would come early, late or for the wrong
+  road. Precise location is used only while the map is open or a ride is running. It never leaves the phone, except
+  as a position rounded to about 100 m for online search."
+
 **Foreground service types** (App content › Foreground service permissions). Each needs a description, the user
 impact if Android delayed it, and a link to a short video (an unlisted YouTube link is fine).
 
@@ -87,14 +100,25 @@ impact if Android delayed it, and a link to a short video (an unlisted YouTube l
 
 If you don't have the bike at hand to film, record the location video first and the bike ones on the next ride.
 
-The Console form asks one task per permission, each with a video link, and won't save until every link is in:
+Saved 2026-12-20 with the three links below; it waits in Publishing overview to be sent for review with the next
+release. The Console form asks one task per permission, each with a video link, and won't save until every link is in:
 connected device › "Continuous data transfer to an external device"; location › "Navigation"; media projection ›
 "Media and content projection, streaming".
 
 Videos so far (unlisted on the developer's YouTube channel):
 - location › Navigation: https://youtube.com/shorts/pZyxmn75uU8 (recorded on the emulator with GPS fed along a route;
   source in `play/videos/`, which git ignores)
-- connected device and media projection: still to record on the bike.
+- connected device › Continuous data transfer: https://youtube.com/shorts/M1svPbvRP-g
+  (`play/videos/fgs-connected-device.mp4`, 16 s), cut from two camera clips of the dashboard and a phone screen
+  recording made on 2026-12-20.
+- media projection › Media and content projection: https://youtube.com/shorts/JZhe7A_0ERU
+  (`play/videos/fgs-media-projection.mp4`, 25 s), from the same screen recording: Mirror phone to bike, Android's
+  prompt, Camera chosen as the shared app, the dashboard showing it.
+
+`play/videos/make_fgs_videos.py` rebuilds both from `play/videos/raw/`. It adds the step captions and tap
+markers and blurs a floating chat bubble and other apps' thumbnails in Android's share picker. The recordings show
+the website build, so Android's prompt names "Daanvia Beta". The connect step itself (scanning the bike's QR code
+on the phone) wasn't filmed; the video goes from the waiting dashboard to the connected app.
 
 **Notification access** (optional, for cards on the bike). No form, but Play requires an in-app explanation before
 the rider is sent to Android's Notification access screen; the app shows one.
