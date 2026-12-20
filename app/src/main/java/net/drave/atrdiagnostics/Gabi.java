@@ -344,8 +344,10 @@ public final class Gabi {
     public static void show(View v, boolean visible) { show(v, visible, 0); }
     public static void show(View v, boolean visible, float lift) {
         if (visible) {
-            if (v.getVisibility() == View.VISIBLE && v.getAlpha() == 1f) return;
+            // Cancel first: a hide begun this same frame still reads fully visible, and its end action would hide the
+            // view after this returned (the map's search bar vanished after the area picker opened and closed at once).
             v.animate().cancel();
+            if (v.getVisibility() == View.VISIBLE && v.getAlpha() == 1f) return;
             if (v.getVisibility() != View.VISIBLE) { v.setAlpha(0f); v.setTranslationY(lift); v.setVisibility(View.VISIBLE); }
             v.animate().alpha(1f).translationY(0).setDuration(380).setInterpolator(EASE_OUT).withEndAction(null).start();
         } else {

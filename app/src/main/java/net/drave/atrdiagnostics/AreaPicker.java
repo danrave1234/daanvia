@@ -136,6 +136,8 @@ final class AreaPicker {
     /** Open the frame, on the rider's location when known. Nothing downloads until they tap Download. */
     void open(double[] at) {
         if (s.active) { host.notice("End the ride before downloading maps"); return; }
+        // An earlier download that finished while the picker was closed is old news now: choosing starts afresh.
+        AreaStore.announce(AreaStore.state());
         host.open();
         center(at);
         catalog = AreaStore.cached(a); reselect.run();

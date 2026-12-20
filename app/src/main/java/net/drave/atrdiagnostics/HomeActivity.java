@@ -543,7 +543,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void onArea(AreaStore.State st) {
         if (mode == Mode.SELECT) { picker.onArea(st); return; }
         if (st.running) dotChip(regionChip, "Downloading · " + st.percent() + "%", ACCENT);
-        else if (st.finished) { notice(st.name + " is ready to use offline"); refresh(); }
+        else if (st.finished) { if (AreaStore.announce(st)) notice(st.name + " is ready to use offline"); refresh(); }
         else if (st.error != null) { notice(st.error); refresh(); }
     }
     /** A newer Daanvia is on GitHub: offer it once per launch, never mid-ride. */
@@ -1255,6 +1255,18 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         layoutInsets(); paintLocateFab(); paintMap(); syncBack();
     }
 
+    /** The ride status last looked at by refresh(), so each problem is shown once. */
+    private String statusSeen;
+    /** A ride status the rider needs to see now, in plain words; null for the routine ones. */
+    static String rideProblem(String status) {
+        if (status.startsWith("Couldn't find a new route")) return "Couldn't find a new route here. Following the last one";
+        if (status.startsWith("GPS is off")) return "Location is off. Turn it on for directions";
+        if (status.startsWith("Could not pick up the ride")) return "Couldn't pick up your ride: no GPS or no route. Start it again from the map";
+        if (status.startsWith("Voice engine unavailable") || status.startsWith("Install an English voice")) return "No voice for directions on this phone. Install an English voice in Android's text-to-speech settings";
+        if (status.startsWith("Using the phone's default voice")) return "Spoken directions may stop without signal. Settings › Get ready to ride shows how to fix it";
+        return null;
+    }
+
     // ================================================================ refresh
     /** Runs on every change to the ride or the map (each GPS fix among them), so what it does is kept cheap. */
     private void refresh() {
@@ -1263,7 +1275,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (now - themeCheckedAt > 60000) { themeCheckedAt = now; applyTheme(Gabi.resolve(this, s.lat, s.lon, s.fixAt > 0)); }
         installLayers(); regionChanged(); if (layersReady) search.index();
         if (s.noMap && mode != Mode.SELECT && !s.active) { picker.open(null); return; }
-        if (mode == Mode.SELECT && s.ready && AreaStore.state() != null && AreaStore.state().finished && shownRegion == s.regionVersion) { AreaStore.State done = AreaStore.state(); go(Mode.EXPLORE); notice(done.name + " is ready to use offline"); }
+        AreaStore.State areaDone = AreaStore.state();
+        if (mode == Mode.SELECT && s.ready && areaDone != null && areaDone.finished && shownRegion == s.regionVersion && AreaStore.announce(areaDone)) { go(Mode.EXPLORE); notice(areaDone.name + " is ready to use offline"); }
         syncBack();
         suggestOutside();
         AreaStore.State dl = AreaStore.state();
@@ -1287,6 +1300,10 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (!resumeOffered && started && s.ready && !s.active && mode == Mode.EXPLORE) { resumeOffered = true; offerResume(); }
         exploreStatus.setText(!s.ready ? "Getting the map ready…" : s.status.startsWith("Offline region could not load") ? "The map couldn't load. Open Settings › Support." : "");
         exploreStatus.setVisibility(exploreStatus.length() == 0 ? View.GONE : View.VISIBLE);
+        // What the ride reports (a reroute that failed, location switched off, no voice) is shown once as a notice: the
+        // route sheet that shows the status otherwise is hidden during a ride.
+        if (statusSeen == null) statusSeen = s.status;
+        else if (!s.status.equals(statusSeen)) { statusSeen = s.status; String problem = rideProblem(s.status); if (problem != null) notice(problem, null, null, 8000); }
         if (pendingPlan && canPlan()) planPending();
         if (s.active && mode != Mode.RIDE) go(Mode.RIDE);
         else if (!s.active && mode == Mode.RIDE) {

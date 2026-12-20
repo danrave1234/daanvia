@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -50,6 +51,9 @@ public final class SetupActivity extends Activity {
                 KeepAlive::colorOsDone, a -> a.startActivity(new Intent(a, SettingsActivity.class).putExtra("show", "coloros"))));
         l.add(new Item(IconDrawable.BIKE, "Your bike", "Scan the QR code on your bike's display once", false,
             SetupActivity::bikeSaved, a -> a.startActivity(new Intent(a, SettingsActivity.class))));
+        // VoiceOutput notes whether an offline English voice is installed each time it starts (checkVoice, below).
+        l.add(new Item(IconDrawable.VOICE, "Directions without signal", "Optional: an offline English voice, so spoken directions keep going with no signal", true,
+            c -> c.getSharedPreferences("ui", 0).getBoolean("offline_voice_ready", true), SetupActivity::installVoice));
         l.add(new Item(IconDrawable.MIRROR, "Notifications on the bike", "Optional: calls and messages shown on the bike display", true,
             c -> RideNotifications.enabled(c) && RideNotifications.allowed(c), a -> {
                 RideNotifications.setEnabled(a, true);
@@ -78,7 +82,20 @@ public final class SetupActivity extends Activity {
         LinearLayout card = GabiPage.card(k); list = k.column(4); card.addView(list); page.content.addView(card);
         page.content.addView(k.primary("Done", this::finish));
     }
-    protected void onResume() { super.onResume(); paint(); }
+    protected void onResume() { super.onResume(); paint(); checkVoice(); }
+    protected void onDestroy() { if (voiceCheck != null) { voiceCheck.close(); voiceCheck = null; } super.onDestroy(); }
+
+    /** Whether an offline English voice is installed now, for the row above; again on return from Android's voice screen. */
+    private VoiceOutput voiceCheck;
+    private void checkVoice() {
+        if (voiceCheck != null) return;
+        voiceCheck = new VoiceOutput(this, message -> { if (voiceCheck != null) { voiceCheck.close(); voiceCheck = null; } if (!isFinishing()) paint(); });
+    }
+    /** The voice engine's own "install voice data" screen, else Android's text-to-speech settings. */
+    private static void installVoice(SetupActivity a) {
+        try { a.startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); return; } catch (Exception ignored) {}
+        try { a.startActivity(new Intent("com.android.settings.TTS_SETTINGS")); } catch (Exception ignored) {}
+    }
 
     private void paint() {
         list.removeAllViews();

@@ -163,7 +163,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
             () -> { startActivity(new Intent(this, HomeActivity.class).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }));
         test.addView(k.listRow(IconDrawable.TOOLS, "Support and test tools", "Connection test, test pattern, mirror test, logs", null, () -> startActivity(new Intent(this, SupportActivity.class))));
         TextView logState = k.text(LogUpload.status(this), 12.5f, 600, INK_SOFT);
-        test.addView(switchRow("Send diagnostics to the developer", "During the beta, Daanvia sends its connection and ride log every few minutes, so problems like a bike display that drops can be fixed. It never includes where you are or where you’re going, passwords or device addresses: only the log lines, the app version, the phone model and a random id.",
+        test.addView(switchRow("Send diagnostics to the developer", (BuildInfo.PLAY ? "Daanvia sends" : "During the beta, Daanvia sends") + " its connection and ride log every few minutes, and a report if it crashes, so problems like a bike display that drops can be fixed. It never includes where you are or where you’re going, passwords or device addresses: only the log lines, the app version, the phone model, the Android version and a random id.",
             LogUpload.enabled(this), on -> { LogUpload.setEnabled(this, on); logState.setText(LogUpload.status(this)); }));
         // Whether the log is actually getting through: rides of 14 Nov never reached the developer, and nothing showed it.
         LinearLayout logRow = k.row(10); logRow.addView(logState, new LinearLayout.LayoutParams(0, -2, 1));
@@ -177,6 +177,8 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         updateBox = k.column(0); more.addView(updateBox);
         more.addView(k.listRow(IconDrawable.SHARE, "Share navigation report", "Locations, destinations and pairing details are left out", null,
             () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareable(s.report())), "Share navigation report"))));
+        more.addView(k.listRow(IconDrawable.SHIELD, "Privacy policy", "What Daanvia sends and why", null, () -> openLink(Intent.ACTION_VIEW, PRIVACY)));
+        more.addView(k.listRow(IconDrawable.MAIL, "Contact the developer", CONTACT, null, () -> openLink(Intent.ACTION_SENDTO, "mailto:" + CONTACT + "?subject=" + Uri.encode("Daanvia " + BuildInfo.VERSION))));
         more.addView(k.listRow(IconDrawable.INFO, "Licenses and map data", "© OpenStreetMap contributors · ODbL", null, this::toggleLicenses));
         licenseText = k.text("", 11, 500, MUTED); licenseText.setTypeface(android.graphics.Typeface.MONOSPACE); licenseText.setVisibility(View.GONE); licenseText.setTextIsSelectable(true);
         more.addView(licenseText);
@@ -432,6 +434,12 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         // The update replaces the files the ride is navigating with.
         if (s.active) { android.widget.Toast.makeText(this, "End the ride first, then update the map.", android.widget.Toast.LENGTH_LONG).show(); return; }
         if (!AreaStore.update(this, catalog, a)) android.widget.Toast.makeText(this, "This area's map has changed. Remove it and download it again.", android.widget.Toast.LENGTH_LONG).show();
+    }
+    /** The privacy page given to Google Play, and the public support address on the store listing. */
+    static final String PRIVACY = "https://daanvia-app.vercel.app/privacy", CONTACT = "danravekeh123@gmail.com";
+    private void openLink(String action, String uri) {
+        try { startActivity(new Intent(action, Uri.parse(uri))); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, uri.startsWith("mailto:") ? "No email app on this phone. Write to " + CONTACT : "No browser on this phone. The page is " + PRIVACY, Toast.LENGTH_LONG).show(); }
     }
     private void toggleLicenses() {
         if (licenseText.getVisibility() == View.VISIBLE) { licenseText.setVisibility(View.GONE); return; }

@@ -162,7 +162,13 @@ public final class NavService extends Service {
     /** Which way the phone faces until the bike first moves; see Compass. A ride picked up after a restart skips it (the phone is likely in a pocket). */
     private Compass compass;private boolean courseSeen=true;
     private void startCompass(){if(compass==null)compass=new Compass(this);courseSeen=false;compass.start(s.lat,s.lon);}
-    private void ensureVoice(){if(voice==null)voice=new VoiceOutput(this,message->{if(voice!=null&&!voice.ready())s.message(message);else s.signal();});}
+    private void ensureVoice(){if(voice==null)voice=new VoiceOutput(this,message->{if(voice!=null&&!voice.ready()||voiceNeedsSignal(message))s.message(message);else s.signal();});}
+    /** No offline English voice, so prompts may stop without signal: worth telling the rider, but at most once a week. */
+    private boolean voiceNeedsSignal(String message){
+        if(message==null||!message.startsWith("Using the phone's default voice"))return false;
+        android.content.SharedPreferences u=getSharedPreferences("ui",0);long now=System.currentTimeMillis();
+        if(now-u.getLong("voice_hint_at",0)<7L*24*3600_000)return false;
+        u.edit().putLong("voice_hint_at",now).apply();return true;}
     private void speakCurrent(){if(voice!=null&&s.active)voice.speak(s.arrived?"Destination nearby":GuidancePrompts.distance(s.distanceToTurn)+". "+s.instruction);}
     private void speak(){
         // A new route, or the way onto the route shown or dropped in front of the next turn (NavSession.maneuvers): count again.

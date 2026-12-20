@@ -186,6 +186,12 @@ public final class AreaStore {
     private static volatile State state; private static final AtomicBoolean cancel = new AtomicBoolean();
     private static Handler main;
     public static State state() { return state; }
+    /**
+     * A finished download is announced once (the "ready" notice, leaving the area picker). True the first time for that
+     * download; after that it is history, so opening the picker later doesn't send the rider straight back out. Main thread.
+     */
+    public static boolean announce(State s) { if (s == null || !s.finished || s == announced) return false; announced = s; return true; }
+    private static State announced;
     public static void listen(Listener l) { synchronized (listeners) { listeners.add(l); } }
     public static void unlisten(Listener l) { synchronized (listeners) { listeners.remove(l); } }
     public static void cancel() { cancel.set(true); }
