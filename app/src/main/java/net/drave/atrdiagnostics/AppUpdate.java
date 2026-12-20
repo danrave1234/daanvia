@@ -14,7 +14,8 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * App updates from the GitHub release: checks for a newer version, downloads the APK for this phone's CPU inside the
+ * Updates for the website build, from the private beta on the download Worker (site/download-worker), which answers in
+ * GitHub's release format: checks for a newer version, downloads the APK for this phone's CPU inside the
  * app, checks its sha256 and hands it to the phone's installer. The phone always asks the rider to confirm; because every
  * build is signed with the same key it installs as an update, keeping saved places, maps and the bike pairing.
  *
@@ -24,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * fails or stays silent.
  */
 public final class AppUpdate {
-    public static final String LATEST = "https://api.github.com/repos/danrave1234/daanvia/releases/latest";
+    public static final String LATEST = BuildInfo.BETA_FEED;
 
     public static final class Release {
         public final String version, notes, apkUrl, apkName, sha256; public final long bytes;
@@ -95,9 +96,10 @@ public final class AppUpdate {
         return new Release(version, r.optString("body"), pick.getString("browser_download_url"), pick.getString("name"), digest, pick.optLong("size"));
     }
 
-    /** Check GitHub for a newer version. With {@code quiet}, at most every 12 hours. Never during a ride. */
+    /** Check the beta feed for a newer version. With {@code quiet}, at most every 12 hours. Never during a ride. */
     public static void check(Context context, boolean quiet) {
         if (BuildInfo.PLAY) return;  // Google Play updates this build
+        if (LATEST.isEmpty()) return;  // built without ~/.daanvia/beta.properties: no beta feed to ask
         Context c = context.getApplicationContext();
         SharedPreferences prefs = c.getSharedPreferences("update", 0);
         // A newer version found by an earlier check is looked up again, so the update banner is back after a restart.

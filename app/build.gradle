@@ -1,6 +1,12 @@
 plugins { id 'com.android.application' }
 def releaseKey = new File(System.getProperty('user.home'), '.daanvia/signing.properties')
 def releaseProps = new Properties(); if (releaseKey.isFile()) releaseKey.withInputStream { releaseProps.load(it) }
+// The private beta's key (the download Worker's BETA_KEY), never in this repository. The site build's updater reads the
+// beta from the Worker's secret path; without the file that build simply doesn't check for updates.
+def betaFile = new File(System.getProperty('user.home'), '.daanvia/beta.properties')
+def betaProps = new Properties(); if (betaFile.isFile()) betaFile.withInputStream { betaProps.load(it) }
+def betaKey = betaProps.getProperty('key', '').trim()
+def betaFeed = betaKey ? "https://daanvia-download.danravekeh123.workers.dev/b/${betaKey}/release.json" : ''
 gradle.taskGraph.whenReady { graph ->
     if (!releaseKey.isFile() && graph.allTasks.any { it.name ==~ /(package|assemble|bundle)\w*Release/ })
         throw new GradleException("Release signing key missing: " + releaseKey + ". Releases must be signed with Daanvia's private key.")
@@ -38,8 +44,8 @@ android {
     // either installs over the other. Site APK: ./gradlew assembleSiteRelease. Play bundle: ./gradlew bundlePlayRelease.
     flavorDimensions 'store'
     productFlavors {
-        site { dimension 'store'; buildConfigField 'boolean', 'PLAY', 'false'; manifestPlaceholders = [appName: 'Daanvia Beta'] }
-        play { dimension 'store'; buildConfigField 'boolean', 'PLAY', 'true'; manifestPlaceholders = [appName: 'Daanvia'] }
+        site { dimension 'store'; buildConfigField 'boolean', 'PLAY', 'false'; buildConfigField 'String', 'BETA_FEED', "\"${betaFeed}\""; manifestPlaceholders = [appName: 'Daanvia Beta'] }
+        play { dimension 'store'; buildConfigField 'boolean', 'PLAY', 'true'; buildConfigField 'String', 'BETA_FEED', '""'; manifestPlaceholders = [appName: 'Daanvia'] }
     }
     // One APK for every Android phone (64-bit and 32-bit ARM). Only debug builds add x86_64, for testing on a PC emulator.
     // Compress the native libraries inside the APK so the one-for-all download stays small; Android unpacks them on install.

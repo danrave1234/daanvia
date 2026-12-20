@@ -1,2 +1,4 @@
 .wrangler/
 node_modules/
+# The private beta APK (publish-beta.mjs): served only under the Worker's secret path, never committed.
+beta/

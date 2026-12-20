@@ -147,5 +147,7 @@ the rider is sent to Android's Notification access screen; the app shows one.
    ₱99 and you refund them from Order management.
 3. **Production.**
 
-The website APK (`./gradlew assembleSiteRelease`, "Daanvia Beta") stays a private download for testers and for phones
-without Play. It uses the same app id and key, so it installs over the Play version and back.
+The website APK (`./gradlew assembleSiteRelease`, "Daanvia Beta") is a private download for you, testers and phones
+without Play: since 2026-12-20 it is served only from the download Worker's secret link (in
+`~/.daanvia/beta.properties`; see `site/README.md`), the website has no download, and the old GitHub app releases are
+drafts. It uses the same app id and key, so it installs over the Play version and back.

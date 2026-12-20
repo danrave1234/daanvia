@@ -2,7 +2,7 @@
 
 Offline motorcycle navigation for Android that projects its own navigation scene to a QJ Motor / ATR 160 dashboard over Wi-Fi Direct. Not certified for road use.
 
-Download `daanvia-<version>.apk` from the [latest release](https://github.com/danrave1234/daanvia/releases/latest). The one APK runs on any Android 10+ phone. Later versions update from inside the app (Settings › About).
+Daanvia is sold on Google Play (₱99 once, Android 10+). The website build, "Daanvia Beta", is a private download for the developer and testers only; see `site/README.md`.
 
 ## What it does
 
@@ -45,7 +45,7 @@ Verification details and remaining hardware checks are tracked in `docs/improvem
 
 ## Releases
 
-App releases (`vX.Y.Z`) carry only the app: one `daanvia-X.Y.Z.apk`. The app checks `releases/latest` for updates.
+The app is no longer published on GitHub. The Play build (`./gradlew bundlePlayRelease`) goes to Google Play. The website build (`./gradlew assembleSiteRelease`) goes to the download Worker's private beta (`site/download-worker/publish-beta.mjs`), which its updater also reads; the build gets the beta key from `~/.daanvia/beta.properties`, never from this repository. The old app releases (v0.9.18 to v0.9.45) are kept as drafts. `v0.8.1` stays published because the beta's Move screen installs it over an older old app.
 
 The downloadable map areas are published as map generations, one per build:
 
@@ -53,7 +53,7 @@ The downloadable map areas are published as map generations, one per build:
 - `maps` / `areas-current.json`: the live generation's index. The app reads it from `releases/download/maps/` and downloads the files from the release it names.
 - `maps` / `areas-index.json` and its zips: the last build before generations. App versions up to 0.8.0 read only this file, so it stays as it is until nobody runs them.
 
-Map releases are never marked latest (`--prerelease --latest=false`), so the app's update check and the website only see app releases. One release holds at most 1000 files and a generation is about 560, which is why each generation gets its own. Publishing uploads the whole new generation first and switches `areas-current.json` last; the previous generation's release stays until the next cleanup, so a phone in the middle of a download finishes it.
+Map releases are never marked latest (`--prerelease --latest=false`). One release holds at most 1000 files and a generation is about 560, which is why each generation gets its own. Publishing uploads the whole new generation first and switches `areas-current.json` last; the previous generation's release stays until the next cleanup, so a phone in the middle of a download finishes it.
 
 To rebuild the areas from a fresh Geofabrik extract, run `tools/build_grid.py`, then `tools/split_grid.py --towns app/src/main/assets/overview/towns.json`, then `tools/verify_grid.py`. Output goes to `dist/areas/`. Then publish with `tools/publish_maps.py dist/areas`: `plan` (changes nothing), `upload`, `switch`, then `cleanup --yes`. `python tools/test_publish_maps.py` tests the publishing steps on a local folder. Sizes and coverage notes are in `docs/offline-coverage.md`.
 
