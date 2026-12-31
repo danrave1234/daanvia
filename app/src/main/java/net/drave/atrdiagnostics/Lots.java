@@ -67,14 +67,18 @@ public final class Lots {
             for (String w : t.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}']+")) if (!w.isEmpty() && !PLAIN.contains(w)) return false;
             return true;
         }
+        /** The rate as mapped or entered, "Paid" or "Free" when only that is known, else "". */
+        public String price() { return !charge.isEmpty() ? charge : fee.equals("yes") ? "Paid" : fee.equals("no") ? "Free" : ""; }
         /** Short facts for a list row, in the order riders care about. */
-        public String summary() {
+        public String summary() { return facts(true); }
+        /** The same without the price, for a row that shows {@link #price} beside it. */
+        public String facts(boolean price) {
             ArrayList<String> f = new ArrayList<>();
             if (motorcycle()) f.add("Motorcycles"); else if (noMotorcycles()) f.add("No motorcycles");
             if (!hours.isEmpty()) f.add(OpeningHours.now(hours).label);
-            if (!charge.isEmpty()) f.add(charge); else if (fee.equals("yes")) f.add("Paid"); else if (fee.equals("no")) f.add("Free");
+            if (price && !price().isEmpty()) f.add(price());
             if (restricted()) f.add("Not public"); else if (access.equals("customers")) f.add("Customers");
-            return f.isEmpty() ? "Details not mapped yet" : String.join(" · ", f);
+            return !f.isEmpty() ? String.join(" · ", f) : price().isEmpty() ? "Details not mapped yet" : "";
         }
     }
 

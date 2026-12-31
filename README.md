@@ -6,7 +6,7 @@ Daanvia is sold on Google Play (₱99 once, Android 10+). The website build, "Da
 
 ## What it does
 
-- **Maps you choose to download.** Frame an area on the map, see its size in km and MB, and tap Download. Areas cover the whole Philippines and work without signal afterwards. Manage them in Settings › Maps.
+- **Maps you choose to download.** Frame an area on the map, see its size in km and MB, and tap Download. Areas cover the whole Philippines and work without signal afterwards. They update by themselves on Wi-Fi. Manage them in Settings › Downloads.
 - **Like Google Maps with signal.** Zoomed in, the map shows buildings, shops, food and services by name, street names and neighbourhoods from OpenFreeMap's OpenStreetMap tiles. Search also asks Photon (OpenStreetMap search) for every branch and street in the country. What was seen online is kept on the phone (up to 200 MB of map, plus found places), so it still shows without signal.
 - **Finds you like Google Maps**: last known spot at once, then Wi-Fi, cell and GPS fixes with a circle showing how sure it is. Directions use high-accuracy GPS.
 - **Offline routing and rerouting** with Valhalla Mobile (scooter costing), turn-by-turn voice, and a follow camera.
@@ -14,7 +14,7 @@ Daanvia is sold on Google Play (₱99 once, Android 10+). The website build, "Da
 - **Saved places**, including places shared from Google Maps or opened from `geo:` and Maps links.
 - **Dashboard projection**: a landscape, Carbit-style scene rendered on the phone and streamed with the hardware H.264 encoder over the PXC transport. It connects on its own when the dashboard shows its QR screen. Fit, text size and safe insets are saved per bike in Settings › Bike display.
 - **Day and night themes** that follow the sun at the rider's position, with a manual override.
-- **Keeps itself tidy**: unfinished downloads, installed update files and routing copies for removed areas are cleaned up on launch. Settings › Maps shows storage use and has Free up space.
+- **Keeps itself tidy**: unfinished downloads, installed update files and routing copies for removed areas are cleaned up on launch. Settings › Downloads shows storage use and has Free up.
 
 ## Build
 
@@ -31,15 +31,15 @@ The debug CI check runs unit tests, Android lint and APK assembly with JDK 21. I
 ## Free beta improvements
 
 - Route previews offer distinct alternatives when the offline router finds them. Tap a route card or line; the selected route supplies directions and the bike display. Scooter access and one-way restrictions remain enabled.
-- The original Settings, Support and bike-display editor layouts are preserved. The proposed Settings reorganization and global control resizing were reverted after review.
+- Settings is six short pages (Bike, Display, Map, Downloads, Help, About). Controls keep their compact size: a global control resizing was reverted after review.
 - Short offline commands, opened from the ride notification's Commands button, can repeat guidance, report remaining time/distance, and mute guidance or end a ride, each after a confirmation. Listening requires Android 12+ and an installed on-device English recognizer; typing a command works on all supported Android versions. There is no cloud fallback.
 - Trip preparation supports ordered stops, locally saved trips and GPX route/waypoint import and export. Compatible areas from the same map generation can share routing tiles. Missing detailed map coverage is reported.
 - Guidance uses staged prompts and audio focus. At splits the turn card leads with "Keep left/right", and names an overpass or underpass (from the routing graph's bridge and tunnel flags). The map and the bike display draw overpasses above the roads they cross and underpasses faded, from map data package schema 4.
 - "Blocked" on the ride screen (or the voice command "road blocked") marks the road ahead closed and reroutes around it; marks are kept on the phone for 14 days.
-- Calls and messages can show on the bike display (Settings › Bike display, needs Android's Notification access). Nothing is stored or sent.
+- Calls and messages can show on the bike display (Settings › Display, needs Android's Notification access). Nothing is stored or sent.
 - Places missing from the offline map can be found in Google Maps from search and brought back by sharing or copying the link.
 - The bike's clock: it keeps its own time, but a phone connecting over Wi-Fi drops it to 0:00. Daanvia sets it back over Bluetooth, as Carbit Ride does (needs Nearby devices and Bluetooth on).
-- Diagnostics: during the beta the app uploads its connection and ride log (no coordinates, destinations, passwords or device addresses) to the log Worker in `site/log-worker`; on by default, off in Settings › Support and test tools. Deploy the Worker with `npx wrangler d1 execute daanvia-logs --remote --file=schema.sql`, `npx wrangler secret put ADMIN_TOKEN` and `npx wrangler deploy`.
+- Diagnostics: during the beta the app uploads its connection and ride log (no coordinates, destinations, passwords or device addresses) to the log Worker in `site/log-worker`; on by default, off in Settings › Help. Deploy the Worker with `npx wrangler d1 execute daanvia-logs --remote --file=schema.sql`, `npx wrangler secret put ADMIN_TOKEN` and `npx wrangler deploy`.
 
 Verification details and remaining hardware checks are tracked in `docs/improvement-progress.md`.
 

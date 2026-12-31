@@ -12,7 +12,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 
 /**
- * The rider's own picture, shown on the bike display in place of the map (Settings › Bike display › Wallpaper). A copy is
+ * The rider's own picture, shown on the bike display in place of the map (Settings › Display › Wallpaper). A copy is
  * kept in the app, scaled down to what a dashboard can show, so it still works after the original is moved or deleted.
  * Its size and place are per bike, like the cards' (NavSession.wallX, wallY, wallScale).
  */

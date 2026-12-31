@@ -328,13 +328,13 @@ public final class AreaStore {
         return to;
     }
 
-    /** A demo route for the area: from its middle to a named place about 3 km away. */
+    /** The practice ride for the area: from its middle to a named place about 3 km away. */
     static JSONObject demo(File places, double[] home) {
         try {
             JSONArray a = new JSONArray(readFile(places)); JSONObject best = null; double score = Double.MAX_VALUE;
             for (int i = 0; i < a.length(); i++) { JSONObject p = a.getJSONObject(i); double d = GeoMath.distance(home[0], home[1], p.optDouble("lat"), p.optDouble("lon")); if (Math.abs(d - 3000) < score) { score = Math.abs(d - 3000); best = p; } }
             if (best == null) return null;
-            return new JSONObject().put("name", "Demo to " + best.optString("name")).put("from", new JSONArray().put(home[0]).put(home[1])).put("to", new JSONArray().put(best.getDouble("lat")).put(best.getDouble("lon")));
+            return new JSONObject().put("name", best.optString("name")).put("from", new JSONArray().put(home[0]).put(home[1])).put("to", new JSONArray().put(best.getDouble("lat")).put(best.getDouble("lon")));
         } catch (Exception e) { return null; }
     }
 

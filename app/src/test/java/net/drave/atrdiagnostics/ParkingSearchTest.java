@@ -2,6 +2,13 @@ package net.drave.atrdiagnostics;
 import org.junit.Test;import static org.junit.Assert.*;import java.util.*;
 public class ParkingSearchTest {
     private static final int MON=0,SAT=5,SUN=6;
+    private static Lots.Lot lot(String json)throws Exception{return new Lots.Lot(new org.json.JSONObject(json));}
+    @Test public void theRouteCardShowsAPriceOnceBesideTheOtherFacts()throws Exception{
+        Lots.Lot moto=lot("{\"kind\":\"moto\",\"chg\":\"₱20 / hour\"}"),paid=lot("{\"fee\":\"yes\"}"),free=lot("{\"fee\":\"no\",\"acc\":\"customers\"}"),bare=lot("{}");
+        assertEquals("₱20 / hour",moto.price());assertEquals("Motorcycles",moto.facts(false));assertEquals("Motorcycles · ₱20 / hour",moto.summary());
+        assertEquals("Paid",paid.price());assertEquals("",paid.facts(false));assertEquals("Paid",paid.summary());
+        assertEquals("Free",free.price());assertEquals("Customers",free.facts(false));assertEquals("Free · Customers",free.summary());
+        assertEquals("",bare.price());assertEquals("Details not mapped yet",bare.facts(false));assertEquals("Details not mapped yet",bare.summary());}
     @Test public void roundTheClock(){assertEquals(OpeningHours.State.OPEN,OpeningHours.at("24/7",MON,600).state);assertEquals("Open 24 hours",OpeningHours.at("24/7",SUN,0).label);}
     @Test public void weekdayAndWeekendRules(){String h="Mo-Fr 08:00-20:00; Sa,Su 10:00-22:00";
         assertEquals("Open until 8 PM",OpeningHours.at(h,MON,9*60).label);

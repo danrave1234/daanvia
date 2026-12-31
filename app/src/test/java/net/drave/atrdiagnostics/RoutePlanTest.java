@@ -31,6 +31,21 @@ public class RoutePlanTest {
         assertEquals("Coast Road",plans.get(1).via);assertEquals(123.01,plans.get(1).shape.get(1)[1],1e-6);
         assertTrue(plans.get(1).meters>plans.get(0).meters);
     }
+    @Test public void routesAlongTheSameStreetSayWhichSideTheyRun()throws Exception{
+        JSONObject primary=response(line(10,123,10.01,123,10.02,123),"Osmeña Boulevard",120);
+        primary.put("alternates",new JSONArray().put(response(line(10,123,10.01,123.01,10.02,123),"Osmeña Boulevard",180)).put(response(line(10,123,10.01,122.98,10.02,123),"Coast Road",190)));
+        assertArrayEquals(new String[]{"Osmeña Boulevard, west","Osmeña Boulevard, east","Coast Road"},RouteChoicesView.names(RoutePlan.options(primary)));
+        JSONObject north=response(line(10,123,10.02,123.01,10,123.02),"",120);
+        north.put("alternates",new JSONArray().put(response(line(10,123,9.98,123.01,10,123.02),"Main Street",180)).put(response(line(10,123,10.005,123.01,10,123.02),"Main Street",190)));
+        assertArrayEquals(new String[]{"Route 1","Main Street, south","Main Street, north"},RouteChoicesView.names(RoutePlan.options(north)));
+    }
+    @Test public void streetKindsAreShortenedOnlyAtTheEndOfAName(){
+        assertEquals("Osmeña Blvd, east",RouteChoicesView.brief("Osmeña Boulevard, east"));
+        assertEquals("Juana Osmeña St",RouteChoicesView.brief("Juana Osmeña Street"));
+        assertEquals("Cebu North Rd",RouteChoicesView.brief("Cebu North Road"));
+        assertEquals("Avenue of the Arts",RouteChoicesView.brief("Avenue of the Arts"));
+        assertEquals("Route 2",RouteChoicesView.brief("Route 2"));
+    }
     @Test public void duplicateAndMalformedAlternatesDoNotInventExtraChoices()throws Exception{
         JSONObject primary=response(line(10,123,10.01,123,10.02,123),"Main Street",120);
         JSONObject duplicate=new JSONObject(primary.toString());

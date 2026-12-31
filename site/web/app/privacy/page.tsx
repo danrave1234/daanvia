@@ -87,7 +87,7 @@ export default function Privacy() {
             link you share to Daanvia doesn’t include the place’s coordinates, Daanvia opens that link with Google to find them.
           </li>
           <li>
-            <strong>Diagnostics</strong> (turn it off in Settings › Help › Send diagnostics to the developer). Every few minutes the app
+            <strong>Diagnostics</strong> (turn it off in Settings › Help › Send diagnostics). Every few minutes the app
             sends its connection and ride log, and a report if it crashes, with the app version, the phone model, the Android version and
             a random id made for this install. Each line is cleaned before it leaves the phone: it never includes where you are or where you’re going,
             passwords or device addresses. The log is stored on Cloudflare, used only to fix problems, and deleted after 30 days.

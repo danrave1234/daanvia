@@ -7,7 +7,7 @@ import java.util.*;
 
 /**
  * The scene sent to the motorcycle TFT: a heading-up, tilted map across the whole screen, with a turn card and a trip
- * card floating on it. The rider places both cards and the arrow per bike (Settings › Bike display › Edit layout) so
+ * card floating on it. The rider places both cards and the arrow per bike (Settings › Display › Edit layout) so
  * they stay clear of that bike's own speedometer and gauges. Safe insets, text size and the calibration grid apply too.
  */
 public final class DashboardRenderer {
@@ -95,7 +95,7 @@ public final class DashboardRenderer {
         boolean portrait = height > width * 1.1f; if (portrait) portraitLayout();
         float scale = portrait ? Math.min(width / 480f, height / 800f) : Math.min(width / 800f, height / 480f); float vw = width / scale, vh = height / scale; target.scale(scale, scale);
         if (s.calibration) { grid(target, vw, vh); target.restore(); return; }
-        // Directions only (Settings › Bike display): the cards on a plain background, no moving map. About a third of the
+        // Directions only (Settings › Display): the cards on a plain background, no moving map. About a third of the
         // work of the full picture (measured), and only a few frames a second are needed since little moves.
         // Wallpaper: the rider's picture in place of the map. The cards come over it only for a ride.
         Bitmap wall = s.wallpaperMode() ? Wallpaper.get(s.context) : null;
@@ -128,7 +128,7 @@ public final class DashboardRenderer {
         long now = SystemClock.elapsedRealtime();
         boolean live = now <= s.popupUntil, sample = staged() && !s.active && !live && (s.layoutEditing || showcaseNote);
         if (s.calibration || !live && !sample) return;
-        boolean call = !sample && s.popupCall; String app = sample ? s.sampleApp : s.popupApp, title = sample ? "Maria Santos" : s.popupTitle, body = sample ? "On my way, see you at 5" : s.popupText;
+        boolean call = !sample && s.popupCall; String app = sample ? s.sampleApp : s.popupApp, title = sample ? "Sender" : s.popupTitle, body = sample ? "Their message" : s.popupText;
         android.graphics.Bitmap icon = sample ? s.sampleIcon : s.popupIcon, avatar = sample ? null : s.popupAvatar;
         // The app's own colour, lifted where it would be too dark to read on a night card (and the other way by day).
         int brand = readable(sample ? s.sampleColor : s.popupColor);
@@ -267,9 +267,9 @@ public final class DashboardRenderer {
         boolean stale = !sample && s.gpsStale();
         int type = sample ? 10 : arriving ? 4 : m == null ? 8 : m.optInt("type", 8);
         String dist = sample ? "200 m" : stale ? "GPS weak" : arriving ? "Arriving" : distance(s.distanceToTurn);
-        String street = sample ? "Sample Street" : arriving ? (s.destination.isEmpty() ? "Destination" : s.destination) : Maneuvers.label(m, Maneuvers.streetOf(m, s.instruction));
+        String street = sample ? "Street name" : arriving ? (s.destination.isEmpty() ? "Destination" : s.destination) : Maneuvers.label(m, Maneuvers.streetOf(m, s.instruction));
         JSONObject next = sample || arriving ? null : s.maneuvers.optJSONObject(s.maneuver + 1);
-        String then = sample ? "Turn left" : next == null ? null : (next.optInt("type") >= 4 && next.optInt("type") <= 6 ? "Arrive" : Maneuvers.label(next, Maneuvers.streetOf(next, next.optString("instruction", ""))));
+        String then = sample ? "Next street" : next == null ? null : (next.optInt("type") >= 4 && next.optInt("type") <= 6 ? "Arrive" : Maneuvers.label(next, Maneuvers.streetOf(next, next.optString("instruction", ""))));
         int thenIcon = sample ? 15 : next == null ? 8 : next.optInt("type", 8);
         boolean wide = r.width() > r.height() * 1.55f;
         float k = unit(r, wide ? 420 : 280, wide ? 150 : 270), pad = 16 * k;
@@ -603,11 +603,6 @@ public final class DashboardRenderer {
             p.setColor(0xFFFFFFFF); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(6); c.drawPath(path, p);
             p.setStyle(Paint.Style.FILL); p.setColor(pal.night ? 0xFF1A1203 : 0xFF121A21); c.drawPath(path, p);
             c.restore();
-        }
-        if (s.simulation) {
-            p.setTextSize(15); p.setTypeface(black); p.setLetterSpacing(0.1f); float tw = p.measureText("DEMO");
-            RectF b = new RectF(w - tw - 40, 16, w - 16, 46); p.setStyle(Paint.Style.FILL); p.setColor(pal.accent); c.drawRoundRect(b, 15, 15, p);
-            text(c, "DEMO", b.left + 12, b.bottom - 9, 15, 0xFF1A1203, black); p.setLetterSpacing(0);
         }
         if (attributionWidth == 0) { p.setTextSize(11); p.setTypeface(semi); attributionWidth = p.measureText(ATTRIBUTION); }
         text(c, ATTRIBUTION, w - attributionWidth - 10, h - 8, 11, muted(), semi);

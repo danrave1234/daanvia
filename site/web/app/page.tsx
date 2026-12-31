@@ -33,7 +33,7 @@ const features: Feature[] = [
       'Map areas cover the whole country, from Luzon to Mindanao.',
       <>Find your town first: 1,650 towns are built in, even before any download.</>,
       'When new map data is out, your downloaded areas update by themselves on Wi-Fi.',
-      <>Settings › Downloaded maps shows what uses space, with Free up space.</>,
+      <>Settings › Downloads shows what uses space, with Free up.</>,
     ],
     shot: { kind: 'clip', src: media('/media/area.mp4'), poster: media('/media/area.webp'), alt: 'Framing a map area and seeing its size before downloading' },
     frame: 'phone',
@@ -166,12 +166,12 @@ const bike: Feature[] = [
     title: 'Move things out from under your gauges',
     body: (
       <>
-        In Settings › Bike display, drag the Turn, Trip and Notification cards and the arrow where your speedometer doesn’t cover
+        In Settings › Display › Edit layout, drag the Turn, Trip and Notification cards and the arrow where your speedometer doesn’t cover
         them, and drag a corner to resize. The bike follows along live.
       </>
     ),
     points: [
-      'The preview in Settings shows a sample ride with every card, so you know what the bike will show before you ride.',
+      'The preview in Settings shows every card, so you know what the bike will show before you ride.',
       <>Fit to the screen edges: set the left, top and right edges and the bike footer, so nothing is cut off.</>,
       'Text size from 100 to 140%, or the Large turns layout.',
       'Saved for each bike.',
@@ -254,7 +254,7 @@ const installSteps: React.ReactNode[] = [
   </>,
   <>
     To pair your bike: park, close Carbit Ride, keep the <strong>Android QR screen</strong> open on the bike display, turn Wi-Fi on
-    and hotspot off. Then Settings › Bike › <strong>Scan your bike’s QR</strong>.
+    and hotspot off. Then Settings › Bike › <strong>Scan</strong>.
   </>,
 ];
 
@@ -521,7 +521,7 @@ function Hero() {
         </div>
         <div className="hero-visual">
           <div className="phone">
-            <Clip src={media(media('/media/ride-demo.mp4'))} poster={media(media('/media/ride-demo.webp'))} label="Daanvia giving turn-by-turn directions (demo ride)" />
+            <Clip src={media(media('/media/ride-demo.mp4'))} poster={media(media('/media/ride-demo.webp'))} label="Daanvia giving turn-by-turn directions (practice ride)" />
           </div>
           <div className="tft hero-tft">
             <Clip src={media(media('/media/tft.mp4'))} poster={media(media('/media/tft.webp'))} label="The same ride on the bike display" />

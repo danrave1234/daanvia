@@ -28,46 +28,50 @@ public final class TftLayoutActivity extends Activity {
         // Always the night palette: the screen is dark like the bike's (a day palette drew its title dark on dark).
         Gabi.Kit k = new Gabi.Kit(this, new Gabi.Themer(Gabi.NIGHT));
         Window w = getWindow(); Gabi.edgeToEdge(w); Gabi.barIcons(w, Gabi.NIGHT); w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        LinearLayout root = k.column(12); root.setBackgroundColor(0xFF0A0F14);
-        LinearLayout bar = k.row(10); bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout root = k.column(8); root.setBackgroundColor(Gabi.NIGHT.bg);
+        LinearLayout bar = k.row(12); bar.setPadding(0, k.dp(2), 0, k.dp(2));
         bar.addView(k.circle(IconDrawable.BACK, 44, CHIP, INK, this::finish));
-        TextView title = k.text("Bike display layout", 19, 750, INK); bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        bar.addView(k.ghost("Reset", () -> { s.resetLayout(); s.saveFit(); editor.invalidate(); paintSize(); paintItems(); }));
+        TextView title = k.text("Bike display layout", 18, 750, INK); bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(k.mini("Reset", CHIP, INK, () -> { s.resetLayout(); s.saveFit(); editor.invalidate(); paintSize(); paintItems(); }));
         root.addView(bar);
+        // The display stays in view; what is under it scrolls on a small phone or with large system text.
         editor = new Editor(this, s);
-        root.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(editor, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout under = k.column(8); ScrollView scroll = new ScrollView(this); scroll.setVerticalScrollBarEnabled(false); scroll.addView(under); root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         boolean wall = s.wallpaperMode() && Wallpaper.exists(this);
-        root.addView(k.text("On the bike display · tap to take off or put back", 13.5f, 600, INK_SOFT));
-        LinearLayout first = k.row(8), second = k.row(8);
-        item(k, first, "Turn card", NavSession.TURN); item(k, first, "Street names", NavSession.STREET); item(k, first, "Trip card", NavSession.TRIP);
-        if (!wall) { item(k, second, "Arrow", NavSession.ARROW); item(k, second, "Speed card, no ride on", NavSession.SPEED); }
-        root.addView(first); if (!wall) root.addView(second);
+        TextView hint = k.text(wall ? "Drag the picture to move it, and size it with the slider or two fingers. The Turn and Trip cards show over it only during a ride: drag them clear of your bike’s gauges, and drag a corner dot to resize one."
+            : "Drag a card or the arrow where your bike’s speedometer and gauges don’t cover it. Drag a corner dot to resize.", 12.5f, 500, MUTED);
+        hint.setGravity(Gravity.CENTER); hint.setPadding(k.dp(4), 0, k.dp(4), 0); under.addView(hint);
+        heading(k, under, "On the bike display");
+        LinearLayout first = k.row(8), second = k.row(8), third = k.row(8);
+        item(k, first, "Turn card", NavSession.TURN); item(k, first, "Street names", NavSession.STREET); item(k, second, "Trip card", NavSession.TRIP);
+        if (!wall) { item(k, second, "Arrow", NavSession.ARROW); item(k, third, "Speed card, no ride on", NavSession.SPEED); }
+        under.addView(first); under.addView(second); if (!wall) under.addView(third);
         paintItems();
         if (wall) {
-            LinearLayout row = k.row(10); row.addView(k.text("Picture size", 14, 650, INK));
+            heading(k, under, "Picture size");
+            LinearLayout row = k.row(10);
             size = k.slider(Math.round((Wallpaper.MAX_SCALE - Wallpaper.MIN_SCALE) * 100), 0); row.addView(size, new LinearLayout.LayoutParams(0, -2, 1));
-            sizeText = k.num("", 13, 650, MUTED); sizeText.setGravity(Gravity.END); row.addView(sizeText, new LinearLayout.LayoutParams(k.dp(48), -2)); root.addView(row);
+            sizeText = k.num("", 13, 650, MUTED); sizeText.setGravity(Gravity.END); row.addView(sizeText, new LinearLayout.LayoutParams(k.dp(48), -2)); under.addView(row);
             size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 public void onStartTrackingTouch(SeekBar b) {} public void onStopTrackingTouch(SeekBar b) { s.saveFit(); }
                 public void onProgressChanged(SeekBar b, int v, boolean user) { if (user) s.wallScale = Wallpaper.MIN_SCALE + v / 100f; paintSizeText(); editor.invalidate(); }
             });
             LinearLayout buttons = k.row(8);
-            buttons.addView(k.ghost("Fill the screen", () -> { s.wallX = s.wallY = 0.5f; s.wallScale = 1; s.saveFit(); editor.invalidate(); paintSize(); }), new LinearLayout.LayoutParams(0, -2, 1));
-            buttons.addView(k.ghost("Change picture", () -> Wallpaper.choose(this, PICK)), new LinearLayout.LayoutParams(0, -2, 1));
-            root.addView(buttons); editor.sized = this::paintSize; paintSize();
+            for (TextView b : new TextView[]{k.ghost("Fill the screen", () -> { s.wallX = s.wallY = 0.5f; s.wallScale = 1; s.saveFit(); editor.invalidate(); paintSize(); }), k.ghost("Change picture", () -> Wallpaper.choose(this, PICK))}) { b.setMinHeight(k.dp(48)); buttons.addView(b, new LinearLayout.LayoutParams(0, -2, 1)); }
+            under.addView(buttons); editor.sized = this::paintSize; paintSize();
         }
-        TextView hint = k.text(wall ? "Drag the picture to move it. Set its size with the slider or two fingers. The Turn and Trip cards show over it only during a ride: drag them clear of your bike’s gauges, and drag a corner dot to resize one."
-            : "Drag the Turn, Trip and Notification cards and the arrow where your bike’s speedometer and gauges don’t cover them. Drag a corner dot to resize a card. Your bike display follows along while it’s connected.", 13.5f, 500, MUTED);
-        hint.setGravity(Gravity.CENTER); root.addView(hint);
-        Gabi.insets(root, (l, t, r, b, ime) -> root.setPadding(l + k.dp(16), t + k.dp(10), r + k.dp(16), b + k.dp(14)));
+        TextView follows = k.text("Your bike follows along while it’s connected.", 12.5f, 500, MUTED); follows.setGravity(Gravity.CENTER); follows.setPadding(0, k.dp(4), 0, 0); under.addView(follows);
+        Gabi.insets(root, (l, t, r, b, ime) -> root.setPadding(l + k.dp(16), t + k.dp(8), r + k.dp(16), b + k.dp(8)));
         setContentView(root);
     }
     private static final int PICK = 41;
+    private static void heading(Gabi.Kit k, LinearLayout into, String text) { TextView v = k.label(text); v.setPadding(0, k.dp(6), 0, 0); into.addView(v); }
     private final java.util.LinkedHashMap<TextView, Integer> items = new java.util.LinkedHashMap<>();
     private void item(Gabi.Kit k, LinearLayout row, String name, int item) {
-        TextView v = k.text(name, 13, 700, INK); v.setGravity(Gravity.CENTER); v.setMinHeight(k.dp(44)); v.setPadding(k.dp(10), 0, k.dp(10), 0); v.setTag(name);
+        TextView v = k.text(name, 13, 700, INK); v.setGravity(Gravity.CENTER); v.setMinHeight(k.dp(42)); v.setPadding(k.dp(10), 0, k.dp(10), 0); v.setTag(name);
         Gabi.press(v, () -> { s.hiddenItems ^= item; s.saveFit(); paintItems(); editor.invalidate(); });
-        items.put(v, item); row.addView(v, new LinearLayout.LayoutParams(0, -2, name.length() > 14 ? 1.8f : 1));
+        items.put(v, item); row.addView(v, new LinearLayout.LayoutParams(0, -2, 1));
     }
     private void paintItems() {
         items.forEach((v, item) -> {
@@ -104,6 +108,8 @@ public final class TftLayoutActivity extends Activity {
                 public void onScaleEnd(ScaleGestureDetector g) { s.saveFit(); }
             }); }
 
+        /** The display's shape at the screen's width, but never more than about half its height (landscape). */
+        protected void onMeasure(int w, int h) { int width = MeasureSpec.getSize(w); setMeasuredDimension(width, Math.min(Math.round(width * 3 / 5f), Math.round(getResources().getDisplayMetrics().heightPixels * 0.55f))); }
         private RectF box() {
             float w = getWidth(), h = getHeight(), bw = Math.min(w, h * 5f / 3f), bh = bw * 3f / 5f;
             float l = (w - bw) / 2f, t = (h - bh) / 2f; return new RectF(l, t, l + bw, t + bh);

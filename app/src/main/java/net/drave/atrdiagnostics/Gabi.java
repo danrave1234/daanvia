@@ -177,12 +177,14 @@ public final class Gabi {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(4)); lp.gravity = Gravity.CENTER_HORIZONTAL; lp.bottomMargin = dp(12); g.setLayoutParams(lp); return g;
         }
         /** Small ⓘ that explains something in plain words when tapped, instead of putting the detail on screen. */
-        public FrameLayout info(String explanation) {
+        public FrameLayout info(String explanation) { return info(() -> explanation); }
+        /** The same, with words that are worked out when it is tapped. */
+        public FrameLayout info(java.util.function.Supplier<String> explanation) {
             FrameLayout f = new FrameLayout(c); ImageView i = icon(IconDrawable.INFO, 18, Role.MUTED);
             f.addView(i, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
             f.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
             f.setContentDescription("More information");
-            press(f, () -> tip(f, explanation)); return f;
+            press(f, () -> tip(f, explanation.get())); return f;
         }
         /** Glass bubble under (or above) the anchor; any tap closes it. */
         public void tip(View anchor, String text) {
@@ -221,6 +223,46 @@ public final class Gabi {
             return r;
         }
 
+        /** A 34 dp button at the end of a settings row; a null {@code bg} is just the word. */
+        public TextView mini(String label, Role bg, Role fg, Runnable action) {
+            TextView b = text(label, 13, 700, fg); b.setGravity(Gravity.CENTER); b.setMaxLines(1); b.setMinHeight(dp(34));
+            int side = dp(bg == null ? 4 : 14); b.setPadding(side, 0, side, 0);
+            if (bg != null) t.add(p -> b.setBackground(ripple(p, round(bg.color(p), dp(17)), dp(17))));
+            press(b, action); return b;
+        }
+        /** A solid card of rows with a hairline between them. */
+        public LinearLayout lines() {
+            LinearLayout l = column(0); l.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+            t.add(p -> { GradientDrawable d = new GradientDrawable(); d.setSize(dp(1), dp(1)); d.setColor(p.stroke); l.setDividerDrawable(d); });
+            return l;
+        }
+        /** A name with its ⓘ right after it. A long name, or large system text, wraps instead of pushing the ⓘ out. */
+        public LinearLayout named(TextView name, FrameLayout info) {
+            LinearLayout r = new LinearLayout(c) {
+                @Override protected void onMeasure(int w, int h) { if (MeasureSpec.getMode(w) != MeasureSpec.UNSPECIFIED) name.setMaxWidth(Math.max(0, MeasureSpec.getSize(w) - dp(30))); super.onMeasure(w, h); }
+            };
+            r.setGravity(Gravity.CENTER_VERTICAL); r.addView(name);
+            // The ⓘ keeps its 30 dp to tap without making the row taller than its words.
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30)); lp.topMargin = lp.bottomMargin = -dp(6); r.addView(info, lp); r.setClipChildren(false);
+            return r;
+        }
+        /** A settings row: icon, name (with an optional ⓘ), a second line, and buttons or a switch at its end. */
+        public Line line(int iconType, CharSequence title, FrameLayout info, CharSequence sub, Runnable action, View... end) {
+            Line l = new Line(); LinearLayout r = l.row = row(12); r.setPadding(0, dp(9), 0, dp(9)); r.setMinimumHeight(dp(58)); r.setClipChildren(false);
+            l.tile = new FrameLayout(c); l.icon = icon(iconType, 18, Role.MUTED); l.tile.addView(l.icon, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)); fill(l.tile, 12, Role.CHIP);
+            r.addView(l.tile, new LinearLayout.LayoutParams(dp(38), dp(38)));
+            LinearLayout col = column(1); col.setClipChildren(false); l.title = text(title, 15, 600, Role.INK); col.addView(info == null ? l.title : named(l.title, info));
+            l.sub = text(sub, 12, 500, Role.MUTED); col.addView(l.sub); if (sub == null) l.sub.setVisibility(View.GONE);
+            r.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+            if (end.length == 1) r.addView(end[0]); else if (end.length > 1) { LinearLayout e = row(6); for (View v : end) e.addView(v); r.addView(e); }
+            if (action != null) press(r, action);
+            return l;
+        }
+        /** The arrow at the end of a row that opens another screen. */
+        public ImageView opens() { return icon(IconDrawable.CHEVRON, 16, Role.MUTED); }
+        /** Paint a row's icon as the thing to notice (accent) or like the others. */
+        public void hot(Line l) { t.add(p -> { l.tile.setBackground(round(p.accentSoft, dp(12))); ((IconDrawable)l.icon.getDrawable()).setColor(p.accent); }); }
+
         /**
          * On/off switch for an option that is simply on or off (a segmented On | Off read like two choices). The thumb
          * slides; screen readers hear a switch and its state.
@@ -247,11 +289,13 @@ public final class Gabi {
         }
 
         /** Two or three options, one selected; the selection slides. */
-        public LinearLayout segmented(String[] options, int selected, java.util.function.IntConsumer pick) {
-            LinearLayout r = row(4); r.setPadding(dp(4), dp(4), dp(4), dp(4)); fill(r, 16, Role.CHIP);
+        public LinearLayout segmented(String[] options, int selected, java.util.function.IntConsumer pick) { return segmented(options, selected, false, pick); }
+        /** {@code small}: 34 dp high instead of 42, for the settings pages. */
+        public LinearLayout segmented(String[] options, int selected, boolean small, java.util.function.IntConsumer pick) {
+            int pad = dp(small ? 3 : 4); LinearLayout r = row(small ? 0 : 4); r.setPadding(pad, pad, pad, pad); fill(r, small ? 14 : 16, Role.CHIP);
             TextView[] views = new TextView[options.length]; int[] sel = {selected};
             for (int i = 0; i < options.length; i++) {
-                final int n = i; TextView v = text(options[i], 13.5f, 700, Role.INK_SOFT); v.setGravity(Gravity.CENTER); v.setMinHeight(dp(42)); views[i] = v;
+                final int n = i; TextView v = text(options[i], small ? 13 : 13.5f, 700, Role.INK_SOFT); v.setGravity(Gravity.CENTER); v.setMinHeight(dp(small ? 34 : 42)); views[i] = v;
                 r.addView(v, new LinearLayout.LayoutParams(0, -2, 1));
                 press(v, () -> { sel[0] = n; paintSeg(views, n, t.palette); pick.accept(n); });
             }
@@ -281,6 +325,12 @@ public final class Gabi {
             });
             return s;
         }
+    }
+
+    /** The parts of a settings row that change after it is built (Kit.line). */
+    public static final class Line { public LinearLayout row; public FrameLayout tile; public ImageView icon; public TextView title, sub;
+        /** The second line; null hides it. */
+        public void sub(CharSequence s) { sub.setText(s); sub.setVisibility(s == null || s.length() == 0 ? View.GONE : View.VISIBLE); }
     }
 
     public enum Role {

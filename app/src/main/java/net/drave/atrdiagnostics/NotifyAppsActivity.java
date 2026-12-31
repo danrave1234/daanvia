@@ -11,7 +11,7 @@ import java.util.*;
 import static net.drave.atrdiagnostics.Gabi.Role.*;
 
 /**
- * Settings › Bike display › Notifications on the bike › Choose apps: which apps' notifications reach the bike, and, from
+ * Settings › Display › Notifications on the bike › Choose apps: which apps' notifications reach the bike, and, from
  * what came up lately, one kind of an app's notifications to leave off (Messenger's "Chat heads active", say) while the
  * app's messages still show. Only package names and channel ids are kept; what notifications said is never saved.
  */

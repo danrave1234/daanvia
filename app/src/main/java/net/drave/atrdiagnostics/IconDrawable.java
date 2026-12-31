@@ -9,7 +9,7 @@ public final class IconDrawable extends Drawable {
         UTURN = 10, STRAIGHT = 11, FLAG = 12, ROUNDABOUT = 13, MERGE = 14, PARK = 15, TFT = 16, PLAY = 17, PIN = 18, CLOCK = 19, CLOSE = 20,
         CHEVRON = 21, BACK = 22, SHARE = 24, MOON = 27, CHECK = 28, TOOLS = 30, GEAR = 34, STAR = 35, STAR_FILLED = 36, INFO = 37, DOWNLOAD = 38, VOICE = 39, MUTE = 40, MAP = 41, COMPASS = 42, MIRROR = 43,
         FOOD = 44, CAFE = 45, BAG = 46, CART = 47, HEALTH = 48, PILL = 49, PESO = 50, CAP = 51, CHURCH = 52, BED = 53, FUEL = 54, TREE = 55, BUS = 56, CIVIC = 57, MORE = 58,
-        MAIL = 59, SHIELD = 60;
+        MAIL = 59, SHIELD = 60, PHONE = 61, QR = 62;
 
     private final int type; private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private final Path path = new Path(), solid = new Path(); private boolean filled;
     public IconDrawable(int type, int color) {
@@ -47,6 +47,10 @@ public final class IconDrawable extends Drawable {
             case CLOSE: p.moveTo(6, 6); p.lineTo(18, 18); p.moveTo(18, 6); p.lineTo(6, 18); break;
             case MAIL: p.addRoundRect(3.5f, 5.5f, 20.5f, 18.5f, 2f, 2f, Path.Direction.CW); p.moveTo(4.5f, 7.5f); p.lineTo(12, 13); p.lineTo(19.5f, 7.5f); break;
             case SHIELD: p.moveTo(12, 3); p.lineTo(19, 6); p.lineTo(19, 11.5f); p.quadTo(19, 18, 12, 21); p.quadTo(5, 18, 5, 11.5f); p.lineTo(5, 6); p.close(); p.moveTo(9, 12); p.lineTo(11.2f, 14.2f); p.lineTo(15.2f, 10); break;
+            case PHONE: p.addRoundRect(6.5f, 2.5f, 17.5f, 21.5f, 2.5f, 2.5f, Path.Direction.CW); p.moveTo(11, 18.5f); p.lineTo(13, 18.5f); break;
+            // A scanner's frame around a code.
+            case QR: p.moveTo(3, 8); p.lineTo(3, 3); p.lineTo(8, 3); p.moveTo(16, 3); p.lineTo(21, 3); p.lineTo(21, 8); p.moveTo(21, 16); p.lineTo(21, 21); p.lineTo(16, 21); p.moveTo(8, 21); p.lineTo(3, 21); p.lineTo(3, 16);
+                p.addRect(8, 8, 16, 16, Path.Direction.CW); break;
             case MORE: p.addCircle(5, 12, 1.3f, Path.Direction.CW); p.addCircle(12, 12, 1.3f, Path.Direction.CW); p.addCircle(19, 12, 1.3f, Path.Direction.CW); break;
             case CHEVRON: p.moveTo(9, 6); p.lineTo(15, 12); p.lineTo(9, 18); break;
             case BACK: p.moveTo(15, 6); p.lineTo(9, 12); p.lineTo(15, 18); break;

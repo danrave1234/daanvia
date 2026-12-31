@@ -16,16 +16,23 @@ import java.nio.charset.StandardCharsets;
 
 import static net.drave.atrdiagnostics.Gabi.Role.*;
 
-/** Settings: the bike connection, TFT fit, map theme, testing tools and app information. */
+/** Settings, in six short pages: the bike, what its display shows, the map, downloads, help and about. */
 public final class SettingsActivity extends Activity implements DashboardLink.Host {
     public void askPermissions(String[] permissions, int requestCode) { requestPermissions(permissions, requestCode); }
     private NavSession s; private Gabi.Themer theme; private Gabi.Kit k; private DashboardLink link;
     /** The update row and the map list are rebuilt often (twice a second during a download): their rows get themes of their own, cleared each time. */
     private Gabi.Themer updateTheme, mapsTheme; private Gabi.Kit uk, mk;
-    private TftPreview preview; private TextView modelText, statusText, primary, liveChip, fitNote, licenseText; private LinearLayout permissionBanner, fitControls, bikeHead, scanRow, scanHint, tftCard; private View progress; private ValueAnimator progressAnim;
-    private LinearLayout updateBox; private final AppUpdate.Listener updateListener = st -> paintUpdate();
-    private TextView storageText, closuresText;
-    private LinearLayout mapList; private AreaStore.Catalog catalog; private String confirmRemove;
+    private static final int BIKE = 0, DISPLAY = 1, MAP = 2, DOWNLOADS = 3, HELP = 4, ABOUT = 5;
+    private static final String[] NAMES = {"Bike", "Display", "Map", "Downloads", "Help", "About"};
+    private GabiPage page; private final FrameLayout[] tabs = new FrameLayout[NAMES.length]; private LinearLayout[] pages; private int tab = -1;
+    // bike
+    private Gabi.Line bikeLine, scanLine, setupLine; private TextView bikeButton, scanButton; private LinearLayout bikeBox, permissionBanner; private View progress; private ValueAnimator progressAnim;
+    private LinearLayout colorBox; private TextView colorDone;
+    // display
+    private TftPreview preview; private TextView fitNote, screenText, editButton, fitButton; private LinearLayout fitControls, displayButtons, shapeRow; private Gabi.Line pictureLine, appsLine;
+    private boolean fitting; private float[] old; private String oldLayout;
+    // downloads
+    private LinearLayout mapList; private Gabi.Line storageLine, closuresLine; private AreaStore.Catalog catalog; private String confirmRemove;
     // Download progress arrives every 256 KB; the list (which measures each area on disk) is redrawn at most twice a second.
     private long mapsPaintedAt; private final java.util.HashMap<String, Long> sizes = new java.util.HashMap<>();
     private final AreaStore.Listener areaListener = st -> { long now = android.os.SystemClock.elapsedRealtime(); if (st.running && now - mapsPaintedAt < 500) return; mapsPaintedAt = now; if (!st.running) { sizes.clear(); loadAreas(); } paintMaps(); };
@@ -34,42 +41,78 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
      * ends or an area is removed; progress repaints reuse it.
      */
     private List<AreaStore.Area> areas = new ArrayList<>(); private boolean areasLoaded; private int areasAsked;
-    private TextView adjust; private boolean fitting; private float[] old; private String oldLayout;
+    // help and about
+    private Gabi.Line logLine; private TextView licenseText; private LinearLayout updateBox; private final AppUpdate.Listener updateListener = st -> paintUpdate();
     private final BroadcastReceiver changes = new BroadcastReceiver() { public void onReceive(Context c, Intent i) { if (preview != null) preview.invalidate(); paint(); } };
 
     public void onCreate(Bundle state) {
         super.onCreate(state);
         s = NavSession.get(this); theme = new Gabi.Themer(Gabi.resolve(this, s.lat, s.lon, s.fixAt > 0)); k = new Gabi.Kit(this, theme);
         uk = new Gabi.Kit(this, updateTheme = theme.child()); mk = new Gabi.Kit(this, mapsTheme = theme.child());
-        GabiPage page = new GabiPage(this, k, "Settings");
-        LinearLayout c = page.content;
+        page = new GabiPage(this, k, "Settings"); page.pin(buildTabs());
+        pages = new LinearLayout[]{bikePage(), displayPage(), mapPage(), downloadsPage(), helpPage(), aboutPage()};
+        for (LinearLayout p : pages) page.content.addView(p);
+        // Opened for one thing (the home screen's update notice, the ride's menu, a ride reminder): straight to its page.
+        String show = getIntent().getStringExtra("show");
+        open(state != null ? state.getInt("tab") : "display".equals(show) ? DISPLAY : "update".equals(show) ? ABOUT : BIKE);
+        if (state == null && "coloros".equals(show) && colorBox != null) page.scroll.post(() -> page.scroll.smoothScrollTo(0, Math.max(0, colorBox.getTop() - k.dp(8))));
 
-        // ---- connection
-        LinearLayout bike = GabiPage.card(k);
-        bike.addView(k.label("Bike"));
-        bike.addView(switchRow("Use a bike display", "Off, Daanvia is navigation on your phone only. It doesn't look for a bike, and the bike buttons and display settings are hidden. Your saved bike is kept for when you turn this on again.",
-            BikeUse.on(this), this::useBike));
-        LinearLayout head = bikeHead = k.row(12);
-        FrameLayout bub = new FrameLayout(this); k.fill(bub, 14, ACCENT_SOFT); bub.addView(k.icon(IconDrawable.BIKE, 22, ACCENT), new FrameLayout.LayoutParams(k.dp(22), k.dp(22), Gravity.CENTER));
-        head.addView(bub, new LinearLayout.LayoutParams(k.dp(46), k.dp(46)));
-        LinearLayout names = k.column(3); modelText = k.single(k.text("", 17, 750, INK)); statusText = k.text("", 13, 500, MUTED); names.addView(modelText); names.addView(statusText);
-        head.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-        liveChip = k.chip("Live", OK_SOFT, OK); head.addView(liveChip);
-        bike.addView(head);
+        link = DashboardLink.attach(this, this);
+        if (getIntent().getBooleanExtra("navigation_connect", false) && link.profileReady()) link.sendNavigation();
+        if (state == null && "scan".equals(show)) scanCamera();
+        paint();
+    }
+    protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putInt("tab", tab); }
+
+    // ---------------------------------------------------------------- the six pages
+    private View buildTabs() {
+        LinearLayout row = k.row(0); row.setPadding(0, k.dp(2), 0, k.dp(8));
+        for (int i = 0; i < NAMES.length; i++) {
+            int n = i; FrameLayout f = tabs[i] = new FrameLayout(this); TextView t = k.text(NAMES[i], 13.5f, 700, MUTED); t.setPadding(0, k.dp(10), 0, k.dp(8));
+            f.addView(t, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)); f.setPadding(k.dp(4), 0, k.dp(4), 0); f.setContentDescription(NAMES[i]);
+            Gabi.press(f, () -> open(n)); row.addView(f, new LinearLayout.LayoutParams(-2, -2, 1));
+        }
+        theme.add(p -> paintTabs());
+        // Side by side on every phone; only very large system text makes the row scroll.
+        HorizontalScrollView bar = new HorizontalScrollView(this); bar.setHorizontalScrollBarEnabled(false); bar.setFillViewport(true); bar.addView(row, new FrameLayout.LayoutParams(-1, -2)); return bar;
+    }
+    private void open(int n) {
+        if (n == tab) return;
+        tab = n; for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == n ? View.VISIBLE : View.GONE);
+        paintTabs(); page.scroll.scrollTo(0, 0); pages[n].setAlpha(0f); pages[n].animate().alpha(1f).setDuration(180).start();
+    }
+    private void paintTabs() {
+        for (int i = 0; i < tabs.length; i++) {
+            TextView t = (TextView)tabs[i].getChildAt(0); boolean on = i == tab; Gabi.Palette p = theme.palette; tabs[i].setSelected(on); t.setTextColor(on ? p.accent : p.muted);
+            android.graphics.drawable.LayerDrawable line = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{Gabi.round(on ? p.accent : 0, k.dp(1))});
+            line.setLayerHeight(0, k.dp(2)); line.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL); t.setBackground(line);
+        }
+    }
+    private LinearLayout column(View... cards) { LinearLayout c = k.column(12); for (View v : cards) c.addView(v); return c; }
+
+    private LinearLayout bikePage() {
+        LinearLayout use = GabiPage.lines(k);
+        use.addView(toggleRow(IconDrawable.TFT, "Use a bike display", "Off, Daanvia is navigation on your phone only. It doesn't look for a bike, and the bike buttons and display settings are hidden. Your saved bike is kept for when you turn this on again.",
+            "Off hides everything about the bike", BikeUse.on(this), this::useBike));
+
+        permissionBanner = k.column(10); permissionBanner.setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); k.fill(permissionBanner, 16, DANGER_SOFT); permissionBanner.setVisibility(View.GONE);
+        permissionBanner.addView(k.text("Android needs Nearby devices and precise location for the Wi-Fi connection. Daanvia does not collect GPS positions for this.", 13, 550, INK));
+        permissionBanner.addView(k.ghost("Open app settings", () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
+
+        LinearLayout bike = GabiPage.lines(k);
+        bikeButton = k.mini("", ACCENT, ON_ACCENT, this::onBike);
+        bikeLine = k.line(IconDrawable.BIKE, "", null, "", null, bikeButton); k.hot(bikeLine);
         FrameLayout track = new FrameLayout(this); k.fill(track, 2, CHIP); progress = new View(this); k.fill(progress, 2, ACCENT); track.addView(progress, new FrameLayout.LayoutParams(k.dp(80), -1));
-        bike.addView(track, new LinearLayout.LayoutParams(-1, k.dp(3)));
         progressAnim = ValueAnimator.ofFloat(-0.3f, 1.1f); progressAnim.setDuration(1200); progressAnim.setRepeatCount(ValueAnimator.INFINITE); progressAnim.setInterpolator(Gabi.EASE_IN_OUT);
         progressAnim.addUpdateListener(a -> progress.setTranslationX((float)a.getAnimatedValue() * track.getWidth()));
-        primary = k.primary("", this::onPrimary); bike.addView(primary);
-        scanRow = k.row(8);
-        scanRow.addView(k.ghost("Scan again", this::scanCamera), new LinearLayout.LayoutParams(0, -2, 1));
-        scanRow.addView(k.ghost("Use a photo", this::scanPhoto), new LinearLayout.LayoutParams(0, -2, 1));
-        bike.addView(scanRow);
-        scanHint = k.row(4); scanHint.addView(k.text("Scanning the QR: park first, close Carbit Ride, keep Wi-Fi on", 12.5f, 500, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
-        scanHint.addView(k.info("Park first. Close Carbit Ride and keep the QR screen open on the bike display. Wi-Fi on, hotspot off.")); bike.addView(scanHint);
+        bikeBox = k.column(0); bikeBox.addView(bikeLine.row); bikeBox.addView(track, new LinearLayout.LayoutParams(-1, k.dp(3))); bike.addView(bikeBox);
+        scanButton = k.mini("Scan", CHIP, INK, this::scanCamera);
+        scanLine = k.line(IconDrawable.QR, "Scan the QR code", k.info("Park first. Close Carbit Ride and keep the QR screen open on the bike display. Wi-Fi on, hotspot off. Photo reads the code from a picture you took of it."),
+            "Park first, close Carbit Ride, keep Wi-Fi on", null, scanButton, k.mini("Photo", CHIP, INK, this::scanPhoto)); bike.addView(scanLine.row);
         // Everything Daanvia needs from Android, on one screen (SetupActivity).
-        setupRow = k.listRow(IconDrawable.CHECK, "Get ready to ride", "", null, () -> startActivity(new Intent(this, SetupActivity.class)));
-        bike.addView(setupRow);
+        setupLine = k.line(IconDrawable.CHECK, "Get ready to ride", null, "", () -> startActivity(new Intent(this, SetupActivity.class)), k.opens()); bike.addView(setupLine.row);
+
+        LinearLayout c = column(use, permissionBanner, bike);
         String brand = KeepAlive.colorOs();
         if (brand != null) {
             // OPPO, OnePlus and realme phones (ColorOS) close apps mid-ride even when Android allows them to run, so their
@@ -80,131 +123,111 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
             colorBox.addView(k.text("1.  Tap Open battery settings below.\n2.  Open Battery usage (or Battery) and turn on Allow background activity, and Allow foreground activity if you see it.\n3.  Turn on Allow auto launch, if your phone shows it.\n4.  Open your recent apps and lock Daanvia: swipe down on its card, or tap ⋮ on it and choose Lock.", 13, 550, INK));
             colorBox.addView(k.primary("Open battery settings", this::openAppInfo));
             colorBox.addView(k.ghost("I've done this", () -> { getSharedPreferences("ui", 0).edit().putBoolean("coloros_done", true).apply(); paintColorOs(); }));
-            colorDone = k.text("", 12.5f, 600, ACCENT); Gabi.press(colorDone, () -> { getSharedPreferences("ui", 0).edit().putBoolean("coloros_done", false).apply(); paintColorOs(); });
-            bike.addView(colorBox); bike.addView(colorDone); paintColorOs();
-            // Opened from a ride reminder: go straight to these steps.
-            if ("coloros".equals(getIntent().getStringExtra("show"))) page.scroll.post(() -> page.scroll.smoothScrollTo(0, Math.max(0, bike.getTop() + colorBox.getTop() - k.dp(16))));
+            colorDone = k.text("", 12.5f, 600, ACCENT); colorDone.setPadding(k.dp(14), k.dp(6), k.dp(14), k.dp(6)); Gabi.press(colorDone, () -> { getSharedPreferences("ui", 0).edit().putBoolean("coloros_done", false).apply(); paintColorOs(); });
+            c.addView(colorBox); c.addView(colorDone); paintColorOs();
         }
-        permissionBanner = k.column(10); permissionBanner.setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); k.fill(permissionBanner, 16, DANGER_SOFT); permissionBanner.setVisibility(View.GONE);
-        permissionBanner.addView(k.text("Android needs Nearby devices and precise location for the Wi-Fi connection. Daanvia does not collect GPS positions for this.", 13, 550, INK));
-        permissionBanner.addView(k.ghost("Open app settings", () -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))));
-        bike.addView(permissionBanner);
-        c.addView(bike);
+        return c;
+    }
 
-        // ---- TFT preview and fit
-        LinearLayout tft = tftCard = GabiPage.card(k);
-        LinearLayout tftHead = k.row(4); tftHead.addView(k.label("Bike display"), new LinearLayout.LayoutParams(0, -2, 1));
-        tftHead.addView(k.info("This is what Daanvia sends to your bike’s screen. When you’re not riding it shows a sample ride, with a sample notification, so you can see every part. During a ride it shows the real thing. It’s drawn here on the phone, so colors may look a little different on the bike."));
-        tft.addView(tftHead);
-        preview = new TftPreview(this, s); tft.addView(preview, new LinearLayout.LayoutParams(-1, -2));
-        previewNote = k.text("Sample ride. Your real directions show here while you ride.", 12.5f, 600, ACCENT); previewNote.setPadding(0, k.dp(8), 0, 0); tft.addView(previewNote);
+    private LinearLayout displayPage() {
+        LinearLayout screen = GabiPage.lines(k), top = k.column(0); screen.addView(top);
+        preview = new TftPreview(this, s); LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, -2); pl.topMargin = k.dp(10); pl.gravity = Gravity.CENTER_HORIZONTAL; top.addView(preview, pl);
+        displayButtons = k.row(8); displayButtons.setPadding(0, k.dp(10), 0, 0);
+        editButton = k.mini("Edit layout", CHIP, INK, this::editLayout); fitButton = k.mini("Fit to edges", CHIP, INK, this::beginFit);
+        for (TextView b : new TextView[]{editButton, fitButton}) { b.setMinHeight(k.dp(38)); displayButtons.addView(b, new LinearLayout.LayoutParams(0, -2, 1)); }
+        top.addView(displayButtons);
+        fitNote = k.text("End the ride first, then change these while parked.", 12.5f, 600, ACCENT); fitNote.setGravity(Gravity.CENTER); fitNote.setPadding(0, k.dp(8), 0, 0); fitNote.setVisibility(View.GONE); top.addView(fitNote);
+        fitControls = k.column(6); fitControls.setPadding(0, k.dp(10), 0, 0); fitControls.setVisibility(View.GONE); top.addView(fitControls);
         // What the bike reported about its screen when it last connected (see NavSession.screenReport).
-        screenText = k.text("", 13, 500, MUTED); screenText.setPadding(0, k.dp(10), 0, 0); tft.addView(screenText);
-        shapeRow = k.column(6);
-        shapeRow.addView(switchRow("Match the bike's screen shape", "This bike's panel is a different shape from the video it asks for. On, Daanvia draws for the panel so nothing looks stretched. Turn it off if the display looks squeezed.",
-            getSharedPreferences("ui", 0).getBoolean("matchshape", true), on -> { getSharedPreferences("ui", 0).edit().putBoolean("matchshape", on).apply(); s.signal(); repaintPreview(); }));
-        tft.addView(shapeRow);
-        tft.addView(titled("What the bike shows while riding", "Directions only shows the next turn and your trip on a plain screen, without the moving map. The phone does about a third of the work, so it runs cooler and the battery lasts longer on long rides. Wallpaper shows your own picture instead of the map, with the turn and trip cards over it only during a ride."));
+        screenText = k.text("", 12, 500, MUTED); screenText.setGravity(Gravity.CENTER); LinearLayout about = k.named(screenText, k.info("This is what Daanvia sends to your bike’s screen. When you’re not riding, every part is filled in so you can see where it goes. During a ride it shows the real thing. It’s drawn here on the phone, so colors may look a little different on the bike."));
+        about.setGravity(Gravity.CENTER); about.setPadding(0, k.dp(8), 0, k.dp(8)); top.addView(about);
+        shapeRow = toggleRow(IconDrawable.TFT, "Match the bike's screen shape", "This bike's panel is a different shape from the video it asks for. On, Daanvia draws for the panel so nothing looks stretched. Turn it off if the display looks squeezed.",
+            null, getSharedPreferences("ui", 0).getBoolean("matchshape", true), on -> { getSharedPreferences("ui", 0).edit().putBoolean("matchshape", on).apply(); s.signal(); repaintPreview(); });
+        screen.addView(shapeRow);
+
+        LinearLayout shows = GabiPage.lines(k);
         boolean simple = getSharedPreferences("ui", 0).getBoolean("directionsonly", false), wall = getSharedPreferences("ui", 0).getBoolean("wallpaper", false);
-        tft.addView(k.segmented(new String[]{"Map", "Directions only", "Wallpaper"}, wall ? 2 : simple ? 1 : 0, i -> {
-            if (i == 2 && !Wallpaper.exists(this)) { Wallpaper.choose(this, WALLPAPER); return; }
-            showOnBike(i);
-        }));
-        pictureRow = k.listRow(IconDrawable.TFT, "Choose picture", "Set its size and place in Edit display layout", null, () -> Wallpaper.choose(this, WALLPAPER));
-        pictureRow.setVisibility(wall ? View.VISIBLE : View.GONE); tft.addView(pictureRow);
-        tft.addView(titled("Notifications on the bike", "While the bike display is connected, a card shows on it for a few seconds: who it’s from and the start of the message. Calls & social covers incoming calls, texts, Messenger, Facebook, Instagram, TikTok, WhatsApp, Viber, Telegram and other chat and social apps. Everything adds every other app, except silent ones, music and downloads. Needs Android’s Notification access. Nothing is saved or sent anywhere."));
+        shows.addView(choice("What the bike shows", "Directions only shows the next turn and your trip on a plain screen, without the moving map. The phone does about a third of the work, so it runs cooler and the battery lasts longer on long rides. Wallpaper shows your own picture instead of the map, with the turn and trip cards over it only during a ride.",
+            new String[]{"Map", "Directions only", "Wallpaper"}, wall ? 2 : simple ? 1 : 0, i -> {
+                if (i == 2 && !Wallpaper.exists(this)) { Wallpaper.choose(this, WALLPAPER); return; }
+                showOnBike(i);
+            }));
+        pictureLine = k.line(IconDrawable.TFT, "Choose picture", null, "Set its size and place in Edit layout", () -> Wallpaper.choose(this, WALLPAPER), k.opens());
+        pictureLine.row.setVisibility(wall ? View.VISIBLE : View.GONE); shows.addView(pictureLine.row);
         boolean notifying = RideNotifications.enabled(this) && RideNotifications.allowed(this);
-        tft.addView(k.segmented(new String[]{"Off", "Calls & social", "Everything"}, !notifying ? 0 : RideNotifications.scope(this) == RideNotifications.EVERYTHING ? 2 : 1, i -> {
-            RideNotifications.setEnabled(this, i != 0);
-            if (i != 0) RideNotifications.setScope(this, i == 2 ? RideNotifications.EVERYTHING : RideNotifications.SOCIAL);
-            preview.invalidate();  // the sample card shows only while notifications are on
-            if (i != 0 && !RideNotifications.allowed(this)) RideNotifications.explainThenOpen(this);
-        }));
-        appsRow = k.listRow(IconDrawable.MIRROR, "Choose apps", "", null, () -> startActivity(new Intent(this, NotifyAppsActivity.class)));
-        tft.addView(appsRow);
-        tft.addView(switchRow("Rest the phone while riding", "When the bike display is showing directions and you haven’t touched the phone for 15 seconds, the phone switches to a dark screen with just the next turn"
+        shows.addView(choice("Notifications on the bike", "While the bike display is connected, a card shows on it for a few seconds: who it’s from and the start of the message. Calls & social covers incoming calls, texts, Messenger, Facebook, Instagram, TikTok, WhatsApp, Viber, Telegram and other chat and social apps. Everything adds every other app, except silent ones, music and downloads. Needs Android’s Notification access. Nothing is saved or sent anywhere.",
+            new String[]{"Off", "Calls & social", "Everything"}, !notifying ? 0 : RideNotifications.scope(this) == RideNotifications.EVERYTHING ? 2 : 1, i -> {
+                RideNotifications.setEnabled(this, i != 0);
+                if (i != 0) RideNotifications.setScope(this, i == 2 ? RideNotifications.EVERYTHING : RideNotifications.SOCIAL);
+                preview.invalidate();  // its notification card shows only while notifications are on
+                if (i != 0 && !RideNotifications.allowed(this)) RideNotifications.explainThenOpen(this);
+            }));
+        appsLine = k.line(IconDrawable.BAG, "Choose apps", null, "", () -> startActivity(new Intent(this, NotifyAppsActivity.class)), k.opens()); shows.addView(appsLine.row);
+        shows.addView(toggleRow(IconDrawable.MOON, "Rest the phone while riding", "When the bike display is showing directions and you haven’t touched the phone for 15 seconds, the phone switches to a dark screen with just the next turn"
             + (KeepAlive.keepScreenOn() ? ", kept on but dim: your " + KeepAlive.colorOs() + " phone would close Daanvia soon after the screen went off." : " and may turn off, to save battery.")
             + " Tap it to bring the map back. On the ride screen, More › Rest phone screen does it right away.",
-            getSharedPreferences("ui", 0).getBoolean("bikemode", true), on -> getSharedPreferences("ui", 0).edit().putBoolean("bikemode", on).apply()));
-        TextView layoutBtn = k.primary("Edit display layout", () -> { if (s.active) { android.widget.Toast.makeText(this, "End the ride first, then edit the layout while parked.", android.widget.Toast.LENGTH_SHORT).show(); return; } startActivity(new Intent(this, TftLayoutActivity.class)); });
-        tft.addView(layoutBtn);
-        adjust = k.ghost("Fit to the screen edges", this::beginFit); tft.addView(adjust);
-        fitNote = k.text("End the ride first, then fit the screen while parked.", 12.5f, 600, ACCENT); fitNote.setVisibility(View.GONE); tft.addView(fitNote);
-        fitControls = k.column(6); fitControls.setVisibility(View.GONE); tft.addView(fitControls);
-        c.addView(tft);
-        // Opened from the ride's More menu: straight to the bike display.
-        if ("display".equals(getIntent().getStringExtra("show"))) page.scroll.post(() -> page.scroll.smoothScrollTo(0, Math.max(0, tft.getTop() - k.dp(12))));
+            null, getSharedPreferences("ui", 0).getBoolean("bikemode", true), on -> getSharedPreferences("ui", 0).edit().putBoolean("bikemode", on).apply()));
+        return column(screen, shows);
+    }
 
-        // ---- theme
-        LinearLayout look = GabiPage.card(k);
-        look.addView(k.label("Map"));
-        look.addView(titled("Theme", "Auto switches to the night map after sunset where you are riding, and back at sunrise."));
+    private LinearLayout mapPage() {
         String[] keys = {Gabi.THEME_AUTO, Gabi.THEME_DAY, Gabi.THEME_NIGHT}; String cur = Gabi.themeSetting(this); int sel = 0; for (int i = 0; i < 3; i++) if (keys[i].equals(cur)) sel = i;
-        look.addView(k.segmented(new String[]{"Auto", "Day", "Night"}, sel, i -> { Gabi.setThemeSetting(this, keys[i]); theme.set(Gabi.resolve(this, s.lat, s.lon, s.fixAt > 0)); }));
-        // ---- GPS, in the same card
-        LinearLayout gps = look;
-        LinearLayout gpsHead = k.row(4); gpsHead.addView(k.text("GPS", 15, 650, INK), new LinearLayout.LayoutParams(0, -2, 1));
-        gpsHead.addView(k.info("Recalibrate clears the satellite data your phone saved and downloads fresh data, so GPS locks on again from scratch. Use it when your location is stuck, far off, or slow to find you. GPS check shows how accurate it is right now."));
-        gps.addView(gpsHead);
-        LinearLayout gpsRow = k.row(8);
-        gpsRow.addView(k.ghost("Recalibrate GPS", this::recalibrateGps), new LinearLayout.LayoutParams(0, -2, 1));
-        gpsRow.addView(k.ghost("GPS check", () -> startActivity(new Intent(this, SupportActivity.class))), new LinearLayout.LayoutParams(0, -2, 1));
-        gps.addView(gpsRow);
-        c.addView(look);
+        LinearLayout look = GabiPage.lines(k);
+        look.addView(choice("Theme", "Auto switches to the night map after sunset where you are riding, and back at sunrise.", new String[]{"Auto", "Day", "Night"}, sel,
+            i -> { Gabi.setThemeSetting(this, keys[i]); theme.set(Gabi.resolve(this, s.lat, s.lon, s.fixAt > 0)); }));
+        LinearLayout gps = GabiPage.lines(k); Runnable check = () -> startActivity(new Intent(this, SupportActivity.class));
+        gps.addView(k.line(IconDrawable.LOC, "GPS check", null, "How accurate it is right now", check, k.mini("Check", CHIP, INK, check)).row);
+        gps.addView(k.line(IconDrawable.COMPASS, "Recalibrate GPS", k.info("Recalibrate clears the satellite data your phone saved and downloads fresh data, so GPS locks on again from scratch. Use it when your location is stuck, far off, or slow to find you."),
+            "When your location is stuck or far off", null, k.mini("Start", CHIP, INK, this::recalibrateGps)).row);
+        return column(look, gps);
+    }
 
-        // ---- downloaded maps
-        LinearLayout maps = GabiPage.card(k);
-        LinearLayout mapsHead = k.row(4); mapsHead.addView(k.label("Downloaded maps"), new LinearLayout.LayoutParams(0, -2, 1));
-        mapsHead.addView(k.info("Downloaded areas live on your phone, so the map, search and directions work without signal. Download the places you ride. Remove ones you no longer need to free up space."));
-        maps.addView(mapsHead);
-        mapList = k.column(0); maps.addView(mapList);
-        storageText = k.text("", 12.5f, 500, MUTED); maps.addView(storageText);
-        closuresText = k.text("", 12.5f, 500, MUTED); maps.addView(closuresText);
-        maps.addView(k.ghost("Free up space", this::freeUp));
-        maps.addView(k.ghost("Download another area", () -> { startActivity(new Intent(this, HomeActivity.class).putExtra("select_area", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }));
-        c.addView(maps);
+    private LinearLayout downloadsPage() {
+        LinearLayout maps = GabiPage.lines(k); mapList = k.lines(); mapList.setVisibility(View.GONE); maps.addView(mapList);
+        Gabi.Line more = k.line(IconDrawable.DOWNLOAD, "Download another area", k.info("Downloaded areas live on your phone, so the map, search and directions work without signal. Download the places you ride. They update by themselves on Wi-Fi. Remove ones you no longer need to free up space."),
+            "Frame where you ride on the map", () -> { startActivity(new Intent(this, HomeActivity.class).putExtra("select_area", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }, k.opens());
+        k.hot(more); maps.addView(more.row);
+        LinearLayout space = GabiPage.lines(k);
+        storageLine = k.line(IconDrawable.PHONE, "Space on this phone", k.info(() -> storageDetail + "Free up clears leftovers and what was saved from online maps and searches. Your downloaded areas stay."), "Measuring…", null, k.mini("Free up", CHIP, INK, this::freeUp));
+        space.addView(storageLine.row);
+        closuresLine = k.line(IconDrawable.INFO, "Road closures and roadworks", null, "", null); space.addView(closuresLine.row);
+        return column(maps, space);
+    }
 
-        // ---- testing
-        LinearLayout test = GabiPage.card(k); test.setPadding(k.dp(16), k.dp(12), k.dp(16), k.dp(6));
-        test.addView(k.label("Help"));
-        test.addView(k.listRow(IconDrawable.PLAY, "Demo ride", "A sample route, on the bike display too if it's connected", null,
-            () -> { startActivity(new Intent(this, HomeActivity.class).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }));
-        test.addView(k.listRow(IconDrawable.TOOLS, "Support and test tools", "Connection test, test pattern, mirror test, logs", null, () -> startActivity(new Intent(this, SupportActivity.class))));
-        TextView logState = k.text(LogUpload.status(this), 12.5f, 600, INK_SOFT);
-        test.addView(switchRow("Send diagnostics to the developer", (BuildInfo.PLAY ? "Daanvia sends" : "During the beta, Daanvia sends") + " its connection and ride log every few minutes, and a report if it crashes, so problems like a bike display that drops can be fixed. It never includes where you are or where you’re going, passwords or device addresses: only the log lines, the app version, the phone model, the Android version and a random id.",
-            LogUpload.enabled(this), on -> { LogUpload.setEnabled(this, on); logState.setText(LogUpload.status(this)); }));
+    private LinearLayout helpPage() {
+        LinearLayout help = GabiPage.lines(k);
+        help.addView(k.line(IconDrawable.PLAY, "Practice ride", null, "Try the directions while parked, on the bike too",
+            () -> { startActivity(new Intent(this, HomeActivity.class).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }, k.opens()).row);
+        help.addView(k.line(IconDrawable.TOOLS, "Support and test tools", null, "Connection, test pattern, mirroring, logs", () -> startActivity(new Intent(this, SupportActivity.class)), k.opens()).row);
+        LinearLayout logs = GabiPage.lines(k);
+        logs.addView(toggleRow(IconDrawable.SHARE, "Send diagnostics", (BuildInfo.PLAY ? "Daanvia sends" : "During the beta, Daanvia sends") + " its connection and ride log every few minutes, and a report if it crashes, so problems like a bike display that drops can be fixed. It never includes where you are or where you’re going, passwords or device addresses: only the log lines, the app version, the phone model, the Android version and a random id.",
+            "To the developer", LogUpload.enabled(this), on -> { LogUpload.setEnabled(this, on); paintLog(); }));
         // Whether the log is actually getting through: rides of 14 Nov never reached the developer, and nothing showed it.
-        LinearLayout logRow = k.row(10); logRow.addView(logState, new LinearLayout.LayoutParams(0, -2, 1));
-        logRow.addView(k.ghost("Send now", () -> { logState.setText("Sending…"); LogUpload.sendNow(this, () -> logState.setText(LogUpload.status(this))); }));
-        test.addView(logRow);
-        c.addView(test);
+        logLine = k.line(IconDrawable.CLOCK, "", null, "", null, k.mini("Send now", CHIP, INK, () -> { logLine.title.setText("Sending…"); logLine.sub(null); LogUpload.sendNow(this, this::paintLog); })); logs.addView(logLine.row); paintLog();
+        return column(help, logs);
+    }
+    /** "Last sent just now", and under it what is waiting or went wrong. */
+    private void paintLog() { String[] p = LogUpload.status(this).split(" · ", 2); logLine.title.setText(p[0].equals("Off") ? "Nothing is sent" : p[0]); logLine.sub(p.length > 1 ? p[1] : null); }
 
-        // ---- about
-        LinearLayout more = GabiPage.card(k); more.setPadding(k.dp(16), k.dp(12), k.dp(16), k.dp(6));
-        more.addView(k.label("About"));
-        updateBox = k.column(0); more.addView(updateBox);
-        more.addView(k.listRow(IconDrawable.SHARE, "Share navigation report", "Locations, destinations and pairing details are left out", null,
-            () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareable(s.report())), "Share navigation report"))));
-        more.addView(k.listRow(IconDrawable.SHIELD, "Privacy policy", "What Daanvia sends and why", null, () -> openLink(Intent.ACTION_VIEW, PRIVACY)));
-        more.addView(k.listRow(IconDrawable.MAIL, "Contact the developer", CONTACT, null, () -> openLink(Intent.ACTION_SENDTO, "mailto:" + CONTACT + "?subject=" + Uri.encode("Daanvia " + BuildInfo.VERSION))));
-        more.addView(k.listRow(IconDrawable.INFO, "Licenses and map data", "© OpenStreetMap contributors · ODbL", null, this::toggleLicenses));
-        licenseText = k.text("", 11, 500, MUTED); licenseText.setTypeface(android.graphics.Typeface.MONOSPACE); licenseText.setVisibility(View.GONE); licenseText.setTextIsSelectable(true);
+    private LinearLayout aboutPage() {
+        LinearLayout version = GabiPage.lines(k); updateBox = k.column(0); version.addView(updateBox);
+        LinearLayout more = GabiPage.lines(k);
+        more.addView(k.line(IconDrawable.SHARE, "Share navigation report", null, "Places and pairing details are left out",
+            () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, shareable(s.report())), "Share navigation report")), k.opens()).row);
+        more.addView(k.line(IconDrawable.SHIELD, "Privacy policy", null, "What Daanvia sends and why", () -> openLink(Intent.ACTION_VIEW, PRIVACY), k.opens()).row);
+        more.addView(k.line(IconDrawable.MAIL, "Contact the developer", null, CONTACT, () -> openLink(Intent.ACTION_SENDTO, "mailto:" + CONTACT + "?subject=" + Uri.encode("Daanvia " + BuildInfo.VERSION)), k.opens()).row);
+        more.addView(k.line(IconDrawable.INFO, "Licenses and map data", null, "© OpenStreetMap contributors · ODbL", this::toggleLicenses, k.opens()).row);
+        licenseText = k.text("", 11, 500, MUTED); licenseText.setTypeface(android.graphics.Typeface.MONOSPACE); licenseText.setPadding(0, k.dp(10), 0, k.dp(10)); licenseText.setVisibility(View.GONE); licenseText.setTextIsSelectable(true);
         more.addView(licenseText);
-        c.addView(more);
-        // Opened from the home screen's update notice: straight to the update, at the bottom of the page.
-        if ("update".equals(getIntent().getStringExtra("show"))) page.scroll.post(() -> page.scroll.smoothScrollTo(0, Math.max(0, more.getTop() - k.dp(12))));
-
-        link = DashboardLink.attach(this, this);
-        if (getIntent().getBooleanExtra("navigation_connect", false) && link.profileReady()) link.sendNavigation();
-        paint();
+        return column(version, more);
     }
 
     private void useBike(boolean on) { BikeUse.set(this, on); if (!on) permissionBanner.setVisibility(View.GONE); paint(); }
-    private static final int WALLPAPER = 32; private LinearLayout pictureRow;
+    private static final int WALLPAPER = 32;
     /** What the bike display shows: 0 the map, 1 directions only, 2 the rider's picture. */
     private void showOnBike(int i) {
         getSharedPreferences("ui", 0).edit().putBoolean("directionsonly", i == 1).putBoolean("wallpaper", i == 2).apply();
-        pictureRow.setVisibility(i == 2 ? View.VISIBLE : View.GONE); s.signal(); repaintPreview();
+        pictureLine.row.setVisibility(i == 2 ? View.VISIBLE : View.GONE); s.signal(); repaintPreview();
     }
     private void wallpaperChosen(int result, Intent data) {
         // Nothing chosen the first time: there is no picture to show, so the choice goes back to what it was.
@@ -222,40 +245,25 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     }
     /** NavSession reads these settings at most twice a second, so the preview draws again once it has the new value. */
     private void repaintPreview() { preview.postDelayed(preview::invalidate, 600); }
-    private LinearLayout appsRow;
     /** "All on" or "2 turned off" under Choose apps. */
-    private void paintApps() {
-        if (appsRow == null) return; int off = RideNotifications.hidden(this).size(); TextView sub = findSub(appsRow);
-        if (sub != null) sub.setText(off == 0 ? "All on · turn off an app or one kind" : off + " turned off · tap to change");
+    private void paintApps() { int off = RideNotifications.hidden(this).size(); appsLine.sub(off == 0 ? "All on · turn off an app or one kind" : off + " turned off · tap to change"); }
+    /** An option that is simply on or off: its name, an (i) that explains it, and a switch. Tapping the row flips it too. */
+    private LinearLayout toggleRow(int icon, String title, String explanation, String sub, boolean on, java.util.function.Consumer<Boolean> change) {
+        FrameLayout sw = k.toggle(on, change); LinearLayout r = k.line(icon, title, k.info(explanation), sub, null, sw).row; r.setOnClickListener(v -> sw.performClick()); return r;
     }
-    private TextView colorDone, previewNote; private LinearLayout colorBox; private LinearLayout setupRow;
-    /** An option that is simply on or off: its name, an (i) that explains it, and a switch. Tapping the name flips it too. */
-    private LinearLayout switchRow(String title, String explanation, boolean on, java.util.function.Consumer<Boolean> change) {
-        LinearLayout r = k.row(4); TextView name = k.text(title, 15, 650, INK); r.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        r.addView(k.info(explanation)); FrameLayout sw = k.toggle(on, change); r.addView(sw);
-        name.setOnClickListener(v -> sw.performClick()); r.setMinimumHeight(k.dp(48)); return r;
+    /** A name with an (i) that explains it, over its two or three options. */
+    private LinearLayout choice(String title, String explanation, String[] options, int selected, java.util.function.IntConsumer pick) {
+        LinearLayout c = k.column(0); c.setPadding(0, k.dp(4), 0, k.dp(11)); c.setClipChildren(false);
+        LinearLayout name = k.named(k.text(title, 15, 600, INK), k.info(explanation)); name.setMinimumHeight(k.dp(36)); c.addView(name);
+        c.addView(k.segmented(options, selected, true, pick)); return c;
     }
     /**
      * The bike's name for the rider. The QR's model field is often just a number (a QJ's is its channel, 37501), which
      * means nothing to them.
      */
     private String bikeName() { String m = link.model(); return m == null || m.trim().isEmpty() || m.trim().matches("[0-9]+") ? "Your bike" : m.trim(); }
-    /** An option's name with an (i) beside it that explains it, instead of a paragraph under every option. */
-    private LinearLayout titled(String title, String explanation) {
-        LinearLayout r = k.row(4); r.addView(k.text(title, 15, 650, INK), new LinearLayout.LayoutParams(0, -2, 1)); r.addView(k.info(explanation)); return r;
-    }
     /** "3 of 5 ready" under Get ready to ride. */
-    private void paintSetup() {
-        if (setupRow == null) return; int[] p = SetupActivity.progress(this);
-        TextView sub = findSub(setupRow); if (sub != null) sub.setText(p[0] == p[1] ? "All set" : p[0] + " of " + p[1] + " ready · tap to finish");
-    }
-    /** A list row's second line (its subtitle). */
-    private static TextView findSub(LinearLayout row) {
-        for (int i = 0; i < row.getChildCount(); i++) if (row.getChildAt(i) instanceof LinearLayout) {
-            LinearLayout col = (LinearLayout)row.getChildAt(i); if (col.getChildCount() > 1 && col.getChildAt(1) instanceof TextView) return (TextView)col.getChildAt(1);
-        }
-        return null;
-    }
+    private void paintSetup() { int[] p = SetupActivity.progress(this); setupLine.sub(p[0] == p[1] ? "All set" : p[0] + " of " + p[1] + " ready · tap to finish"); }
     private void openAppInfo() { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
     private void paintColorOs() {
         if (colorBox == null) return; boolean done = KeepAlive.colorOsDone(this);
@@ -263,7 +271,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         colorDone.setText("Set up for " + KeepAlive.colorOs() + ". Show the steps again");
     }
     protected void onStart() {
-        super.onStart(); closuresText.setText(Closures.status(this)); AppUpdate.listen(updateListener); paintUpdate(); AreaStore.listen(areaListener); catalog = AreaStore.cached(this); paintMaps(); loadAreas(); refreshCatalog();
+        super.onStart(); closuresLine.sub(Closures.status(this)); AppUpdate.listen(updateListener); paintUpdate(); AreaStore.listen(areaListener); catalog = AreaStore.cached(this); paintMaps(); loadAreas(); refreshCatalog();
         androidx.core.content.ContextCompat.registerReceiver(this, changes, new IntentFilter(NavSession.EVENT), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED); paint(); }
     protected void onStop() { AppUpdate.unlisten(updateListener); AreaStore.unlisten(areaListener); try { unregisterReceiver(changes); } catch (Exception ignored) {} super.onStop(); }
     protected void onDestroy() { if (fitting) cancelFit(); progressAnim.cancel(); link.detach(this); super.onDestroy(); }
@@ -271,10 +279,8 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
 
     /** Text for the share sheet, cut to what Android reliably passes between apps (as Support's report does). */
     private static String shareable(String report) { return report.length() <= 60000 ? report : report.substring(0, 60000) + "\n(cut short)"; }
-    private TextView screenText; private LinearLayout shapeRow;
     private void paintScreen() {
-        if (screenText == null) return;
-        if (s.panelW <= 0) { screenText.setText("Connect to your bike once and Daanvia learns its screen size and frame rate, and draws for them."); shapeRow.setVisibility(View.GONE); return; }
+        if (s.panelW <= 0) { screenText.setText("Connect once to learn your screen’s size and speed"); shapeRow.setVisibility(View.GONE); return; }
         StringBuilder b = new StringBuilder("Bike screen ").append(s.panelW).append(" × ").append(s.panelH);
         if (s.videoW > 0 && (s.videoW != s.panelW || s.videoH != s.panelH)) b.append(" · video ").append(s.videoW).append(" × ").append(s.videoH);
         if (s.bikeFps > 0) b.append(" · ").append(s.bikeFps).append(" frames a second");
@@ -284,39 +290,37 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         shapeRow.setVisibility(differs ? View.VISIBLE : View.GONE);
     }
     private void paint() {
-        paintScreen(); paintSetup(); paintApps();
         if (link == null) return;
+        paintScreen(); paintSetup(); paintApps();
         boolean ready = link.profileReady(), live = StreamService.navigationActive, busy = link.searching(), use = BikeUse.on(this);
-        for (View v : new View[]{bikeHead, primary, scanHint, tftCard}) v.setVisibility(use ? View.VISIBLE : View.GONE);
-        modelText.setText(ready ? bikeName() : "No bike saved yet");
-        statusText.setText(live ? "Connected. Daanvia is on the bike display" : link.status());
-        previewNote.setVisibility(s.active ? View.GONE : View.VISIBLE);
-        liveChip.setVisibility(live ? View.VISIBLE : View.GONE);
+        tabs[DISPLAY].setVisibility(use ? View.VISIBLE : View.GONE); if (!use && tab == DISPLAY) open(BIKE);
+        bikeBox.setVisibility(use ? View.VISIBLE : View.GONE); scanLine.row.setVisibility(use && !busy ? View.VISIBLE : View.GONE);
+        bikeLine.title.setText(ready ? bikeName() : "No bike saved yet");
+        bikeLine.sub(live ? "Connected. Daanvia is on the bike display" : ready || busy ? link.status() : "Scan the QR code on its display");
         ((View)progress.getParent()).setVisibility(busy ? View.VISIBLE : View.GONE);
         // The searching bar moves only while it shows; running all the time it redrew Settings every frame.
         if (busy) { if (!progressAnim.isStarted()) progressAnim.start(); } else progressAnim.cancel();
-        // The same words as the ride screen's Connect bike button.
-        primary.setText(busy ? "Stop searching" : live ? "Back to the map" : ready ? "Connect bike" : "Scan your bike's QR");
-        scanRow.setVisibility(use && ready && !busy ? View.VISIBLE : View.GONE);
-        adjust.setVisibility(fitting ? View.GONE : View.VISIBLE);
+        bikeButton.setVisibility(ready || busy ? View.VISIBLE : View.GONE); bikeButton.setText(busy ? "Stop" : live ? "Show map" : "Connect");
+        // With no bike saved, scanning is the one thing to do.
+        Gabi.Palette p = theme.palette; scanButton.setTextColor(ready ? p.ink : p.onAccent); scanButton.setBackground(Gabi.ripple(p, Gabi.round(ready ? p.chip : p.accent, k.dp(17)), k.dp(17)));
+        displayButtons.setVisibility(fitting ? View.GONE : View.VISIBLE); displayButtons.setAlpha(s.active ? 0.45f : 1f);
         fitNote.setVisibility(!fitting && s.active ? View.VISIBLE : View.GONE);
-        adjust.setAlpha(s.active ? 0.45f : 1f);
     }
-    private void onPrimary() {
+    private void onBike() {
         if (link.searching()) { link.stop(); return; }
         if (StreamService.navigationActive) { finish(); return; }
-        if (link.profileReady()) link.sendNavigation(); else scanCamera();
-        paint();
+        link.sendNavigation(); paint();
     }
+    private void editLayout() { if (s.active) { Gabi.shake(displayButtons); return; } startActivity(new Intent(this, TftLayoutActivity.class)); }
 
     // ---- fit
     private void beginFit() {
-        if (s.active) { Gabi.shake(adjust); return; }
+        if (s.active) { Gabi.shake(displayButtons); return; }
         fitting = true; s.calibration = true; old = new float[]{s.insetLeft, s.insetTop, s.insetRight, s.insetBottom, s.textScale}; oldLayout = s.layout;
         fitControls.removeAllViews();
         fitControls.addView(k.text("The grid shows on the bike. Move each edge until all four corners are visible and the circle is round.", 12.5f, 500, MUTED));
         String[] layouts = {"Map focus", "Large turns"};
-        fitControls.addView(k.segmented(new String[]{"Map focus", "Large turns"}, "Large turns".equals(s.layout) ? 1 : 0, i -> { s.layout = layouts[i]; s.signal(); }));
+        fitControls.addView(k.segmented(layouts, "Large turns".equals(s.layout) ? 1 : 0, true, i -> { s.layout = layouts[i]; s.signal(); }));
         String[] names = {"Left edge", "Top edge", "Right edge", "Bike footer", "Text size"};
         for (int i = 0; i < 5; i++) {
             final int n = i;
@@ -358,9 +362,14 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         else if (st.error != null) { sub = st.error; action = st.available() ? "Update" : "Check"; run = st.available() ? () -> AppUpdate.install(this) : () -> AppUpdate.check(this, false); }
         else if (st.available()) { sub = "Version " + st.release.version + " is available · " + st.release.sizeLabel(); action = st.ready ? "Install" : "Update"; run = () -> AppUpdate.install(this); }
         else { sub = "You have the latest version"; action = "Check"; run = () -> AppUpdate.check(this, false); }
-        LinearLayout r = uk.listRow(IconDrawable.DOWNLOAD, "Daanvia " + BuildInfo.VERSION, sub, null, null);
-        if (action != null) { TextView a = uk.text(action, 13.5f, 700, ACCENT); a.setPadding(uk.dp(12), uk.dp(8), 0, uk.dp(8)); Runnable go = run; Gabi.press(a, () -> { if (s.active) { Gabi.shake(a); return; } go.run(); }); r.addView(a); }
-        updateBox.addView(r);
+        Gabi.Line l;
+        if (action == null) l = uk.line(IconDrawable.DOWNLOAD, "Daanvia " + BuildInfo.VERSION, null, sub, null);
+        else {
+            TextView[] a = new TextView[1]; Runnable go = run; boolean news = st != null && st.available();
+            a[0] = uk.mini(action, news ? ACCENT : CHIP, news ? ON_ACCENT : INK, () -> { if (s.active) { Gabi.shake(a[0]); return; } go.run(); });
+            l = uk.line(IconDrawable.DOWNLOAD, "Daanvia " + BuildInfo.VERSION, null, sub, null, a[0]);
+        }
+        updateBox.addView(l.row);
         // Been through the phone's installer and still on this version: what may be in the way, and the other way to get it.
         if (st != null && st.blocked) {
             TextView help = uk.text(AppUpdate.BLOCKED_HELP, 12.5f, 500, MUTED); help.setPadding(0, 0, 0, uk.dp(10)); updateBox.addView(help);
@@ -392,33 +401,30 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         mapList.removeAllViews(); mapsTheme.clear();
         AreaStore.State st = AreaStore.state();
         if (st != null && st.running) {
-            LinearLayout r = mk.listRow(IconDrawable.DOWNLOAD, (st.automatic ? "Updating " : "Downloading ") + st.name, st.progressLabel(), null, null);
-            TextView cancel = mk.text("Cancel", 13.5f, 700, ACCENT); cancel.setPadding(mk.dp(12), mk.dp(8), 0, mk.dp(8)); Gabi.press(cancel, AreaStore::cancel); r.addView(cancel);
-            mapList.addView(r);
+            mapList.addView(mk.line(IconDrawable.DOWNLOAD, (st.automatic ? "Updating " : "Downloading ") + st.name, null, st.progressLabel(), null, mk.mini("Cancel", CHIP, INK, AreaStore::cancel)).row);
         }
         List<AreaStore.Area> list = areas; boolean busy = st != null && st.running;
         for (AreaStore.Area a : list) {
             boolean update = a.outdated(catalog), confirming = a.id.equals(confirmRemove);
             Long bytes = sizes.get(a.dir.getPath()); if (bytes == null) measureSizes(list);
             String sub = a.kmLabel() + (bytes == null ? "" : " · " + Math.max(1, Math.round(bytes / 1048576.0)) + " MB") + (update ? " · updates on Wi-Fi" : "");
-            LinearLayout r = mk.listRow(IconDrawable.MAP, a.name, sub, null, null);
-            if (update) { TextView u = mk.text("Update", 13.5f, 700, ACCENT); u.setPadding(mk.dp(12), mk.dp(8), mk.dp(6), mk.dp(8)); Gabi.press(u, () -> updateArea(a)); r.addView(u); }
+            ArrayList<View> end = new ArrayList<>(); if (update) end.add(mk.mini("Update", CHIP, INK, () -> updateArea(a)));
             // No Remove while a download runs: it may be this very area's update, swapping its folder.
             if (!busy) {
-                TextView del = mk.text(confirming ? "Remove?" : "Remove", 13.5f, 700, confirming ? DANGER : MUTED); del.setPadding(mk.dp(12), mk.dp(8), 0, mk.dp(8));
-                Gabi.press(del, () -> {
+                TextView[] del = new TextView[1]; del[0] = mk.mini(confirming ? "Remove?" : "Remove", null, confirming ? DANGER : MUTED, () -> {
                     AreaStore.State now = AreaStore.state();
-                    if (s.active || (now != null && now.running)) { Gabi.shake(del); return; }
+                    if (s.active || (now != null && now.running)) { Gabi.shake(del[0]); return; }
                     if (!confirming) { confirmRemove = a.id; paintMaps(); return; }
                     confirmRemove = null; AreaStore.remove(this, a); sizes.clear();
                     List<AreaStore.Area> left = new ArrayList<>(areas); left.remove(a); areas = left; paintMaps();
                 });
-                r.addView(del);
+                end.add(del[0]);
             }
-            mapList.addView(r);
+            mapList.addView(mk.line(IconDrawable.MAP, a.name, null, sub, null, end.toArray(new View[0])).row);
         }
         if (st == null || !st.running) paintStorage();
-        if (areasLoaded && list.isEmpty() && !busy) mapList.addView(mk.listRow(IconDrawable.MAP, "No areas downloaded yet", "Download the area you ride in", null, null));
+        if (areasLoaded && list.isEmpty() && !busy) mapList.addView(mk.line(IconDrawable.MAP, "No areas downloaded yet", null, "Download the area you ride in", null).row);
+        mapList.setVisibility(mapList.getChildCount() > 0 ? View.VISIBLE : View.GONE);
     }
     /** An area's size means walking thousands of tile files: done off the main thread, then the list is painted again. */
     private boolean measuring;
@@ -430,12 +436,13 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         }, "area-sizes").start();
     }
     /** Measuring walks every tile file: once per visit (and after a change), not at each repaint of the map list. */
-    private boolean measuringStorage; private long storageAt;
+    private boolean measuringStorage; private long storageAt; private String storageDetail = "";
     private void paintStorage() {
         long now = android.os.SystemClock.elapsedRealtime();
         if (measuringStorage || now - storageAt < 30000) return; measuringStorage = true; storageAt = now;
-        new Thread(() -> { long[] u = Housekeeping.usage(this); runOnUiThread(() -> { measuringStorage = false; if (!isDestroyed()) storageText.setText("Daanvia uses " + mb(u[0] + u[1] + u[2]) + " on this phone: " + mb(u[0]) + " of downloaded maps"
-            + (u[2] >= 1048576 ? ", " + mb(u[2]) + " saved from online maps and searches" : "") + (u[1] >= 1048576 ? ", " + mb(u[1]) + " for everything else" : "") + "."); }); }).start();
+        new Thread(() -> { long[] u = Housekeeping.usage(this); runOnUiThread(() -> { measuringStorage = false; if (isDestroyed()) return;
+            storageLine.title.setText(mb(u[0] + u[1] + u[2]) + " on this phone"); storageLine.sub(mb(u[0]) + " is downloaded areas");
+            storageDetail = mb(u[0]) + " of downloaded areas" + (u[2] >= 1048576 ? ", " + mb(u[2]) + " saved from online maps and searches" : "") + (u[1] >= 1048576 ? ", " + mb(u[1]) + " for everything else" : "") + ". "; }); }).start();
     }
     private static String mb(long b) { return Math.max(0, Math.round(b / 1048576.0)) + " MB"; }
     private void recalibrateGps() {
@@ -446,8 +453,8 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     }
     private void freeUp() {
         AreaStore.State st = AreaStore.state();
-        if (s.active || (st != null && st.running)) { storageText.setText("Finish the ride or download first, then try again."); return; }
-        storageText.setText("Cleaning up…");
+        if (s.active || (st != null && st.running)) { storageLine.sub("Finish the ride or download first"); return; }
+        storageLine.sub("Cleaning up…");
         new Thread(() -> {
             long freed = Housekeeping.run(this, true) + Housekeeping.savedOnline(this) - new java.io.File(getFilesDir(), "places-cache.json").length();
             runOnUiThread(() -> {

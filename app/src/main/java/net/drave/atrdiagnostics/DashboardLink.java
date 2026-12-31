@@ -236,6 +236,8 @@ public final class DashboardLink {
     public boolean sawFrames() { return sawFrames; }
     public boolean serviceActive() { return serviceActive; }
     public boolean searching() { return running; }
+    /** Only a background search that hasn't found the bike yet: the rider's own search may take its place. */
+    public boolean searchingQuietly() { return running && quiet && !connecting && trustedInterface == null && tested.isEmpty(); }
     public String model() { return model; }
     public String status() { return verdict; }
     public String reportText() { synchronized(report) { return report.toString(); } }

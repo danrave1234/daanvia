@@ -67,8 +67,8 @@ final class Closures {
     /** For Settings: how many are listed and when the list was last fetched. */
     static String status(Context c) {
         long at = c.getSharedPreferences("ui", 0).getLong("closures_checked", 0);
-        if (at == 0) return "Road closures: not downloaded yet. They come on their own when there’s signal.";
-        int n = current(c).size(); return "Road closures and roadworks: " + (n == 0 ? "none listed" : n + " listed") + " · checked " + android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), 60_000L);
+        if (at == 0) return "Not here yet. They come by themselves with signal";
+        int n = current(c).size(); return (n == 0 ? "None listed" : n + " listed") + " · checked " + android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), 60_000L);
     }
     private static File file(Context c) { return new File(c.getFilesDir(), "closures.json"); }
 

@@ -15,7 +15,7 @@ import org.json.JSONObject;
 
 /**
  * Sends Daanvia's diagnostics log to the developer (site/log-worker), so a dropped bike display or a clock that won't
- * set can be looked at without the rider copying a report. On by default during the beta; Settings › Support turns it
+ * set can be looked at without the rider copying a report. On by default during the beta; Settings › Help turns it
  * off.
  *
  * Lines collect in an outbox file (at most 1 MB, oldest dropped) and go out every couple of minutes while something is

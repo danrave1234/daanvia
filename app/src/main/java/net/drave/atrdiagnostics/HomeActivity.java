@@ -32,7 +32,7 @@ import static net.drave.atrdiagnostics.Gabi.Role.*;
  */
 public final class HomeActivity extends Activity implements DashboardLink.Host {
     public void askPermissions(String[] permissions, int requestCode) { requestPermissions(permissions, requestCode); }
-    private enum Mode { SELECT, EXPLORE, SEARCH, RESULTS, PIN, SAVE, LOT, ROUTE, RIDE, PARK_FORM }
+    private enum Mode { SELECT, EXPLORE, SEARCH, RESULTS, PIN, SAVE, LOT, ROUTE, RIDE, PARK_FORM, FIND_BIKE, ASK_MIRROR }
 
     private NavSession s; private Gabi.Themer theme; private Gabi.Kit k;
     // Lists rebuilt from scratch (saved and recent places, parking, a lot's facts) colour their rows through themes of
@@ -99,7 +99,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         // Labels are checked for overlap only against labels of their own source: with streets, shops and places on
         // screen at once, the all-against-all check was what made panning stutter when zoomed in.
         mapView = new MapView(this, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(this).crossSourceCollisions(false)); mapView.onCreate(state); root.addView(mapView, new FrameLayout.LayoutParams(-1, -1));
-        buildTop(); buildFabs();
+        buildClockShade(); buildTop(); buildFabs();
         ride = new RideScreen(this, s, k, root, mapView, ui, lay, new RideScreen.Host() {
             public boolean riding() { return mode == Mode.RIDE; }
             public boolean mapReady() { return style != null; }
@@ -147,7 +147,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             public void hideKeyboard() { HomeActivity.this.hideKeyboard(); }
             public GeoJsonSource cells() { return layersReady ? src(MapStyle.CELLS) : null; }
         });
-        resultsSheet = buildResults(); explore = buildExplore(); pinSheet = buildPin(); saveSheet = buildSave(); lotSheet = buildLot(); routeSheet = buildRoute(); parkForm = buildParkForm();
+        resultsSheet = buildResults(); explore = buildExplore(); pinSheet = buildPin(); saveSheet = buildSave(); lotSheet = buildLot(); routeSheet = buildRoute(); parkForm = buildParkForm(); findSheet = buildFindBike(); mirrorSheet = buildAskMirror();
         setContentView(root);
         Gabi.insets(root, (l, t, r, b, ime) -> { lay.top = t; lay.bottom = b; lay.ime = ime; layoutInsets(); });
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != laidW || b - t != laidH) { laidW = r - l; laidH = b - t; root.post(()->{layoutInsets();if(mode==Mode.ROUTE&&!s.shape.isEmpty())ui.postDelayed(()->painter.fitRoute(s.shape, destLat, destLon),200);}); } });
@@ -169,6 +169,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         int w = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels, h = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
         lay.landscape = w > h; lay.panelW = lay.landscape ? Math.min(k.dp(420), Math.round(w * 0.42f)) : 0;
         boolean landscape = lay.landscape; int column = landscape ? lay.panelW : -1;
+        clockShade.getLayoutParams().height = lay.top + k.dp(18); clockShade.requestLayout();
         place(top, column, Gravity.TOP | Gravity.START, k.dp(14), lay.top + k.dp(8), landscape ? 0 : k.dp(14), 0);
         if (picker != null) place(picker.top, column, Gravity.TOP | Gravity.START, k.dp(14), lay.top + k.dp(8), landscape ? 0 : k.dp(14), 0);
         place(ride.top, column, Gravity.TOP | Gravity.START, k.dp(10), lay.top + k.dp(8), landscape ? 0 : k.dp(10), 0);
@@ -246,17 +247,19 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     /** Back steps out of the current sheet; on the map, during a ride or with no map downloaded it leaves Daanvia (Android's default). */
     private boolean consumesBack() {
         switch (mode) {
-            case EXPLORE: case RIDE: return false;
+            case EXPLORE: return false;
+            case RIDE: return askingMirror;
             case SELECT: return !s.noMap;
             default: return true;
         }
     }
     private void handleBack() {
         switch (mode) {
-            case SEARCH: case PIN: case SAVE: case PARK_FORM: go(Mode.EXPLORE); return;
+            case SEARCH: case PIN: case SAVE: case PARK_FORM: case FIND_BIKE: case ASK_MIRROR: go(Mode.EXPLORE); return;
             case SELECT: picker.close(); return;
             case LOT: case RESULTS: go(Mode.SEARCH); return;
             case ROUTE: closeRoute(); return;
+            case RIDE: closeAskMirror(); return;
             default:
         }
     }
@@ -303,7 +306,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         map.addOnMapClickListener(this::tapResult);
         map.addOnMapClickListener(this::tapRoute);
         map.addOnMapClickListener(this::tapLabel);
-        map.addOnMapClickListener(p -> { if (mode == Mode.PIN) { go(Mode.EXPLORE); return true; } return false; });
+        map.addOnMapClickListener(p -> { if (mode == Mode.PIN || mode == Mode.FIND_BIKE || mode == Mode.ASK_MIRROR) { go(Mode.EXPLORE); return true; } return false; });
         map.addOnCameraMoveListener(this::paintCompass);
         map.addOnCameraMoveListener(() -> { if (mode == Mode.SELECT) picker.reselectSoon(); });
         map.addOnCameraIdleListener(() -> {
@@ -362,6 +365,16 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private GeoJsonSource src(String id) { return style == null ? null : (GeoJsonSource)style.getSource(id); }
 
     // ================================================================ chrome
+    /** Behind the clock and the phone's own icons the map fades out, so place names don't run into them. */
+    private View clockShade;
+    private void buildClockShade() {
+        clockShade = new View(this);
+        theme.add(p -> {
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); int clear = p.bg & 0xFFFFFF;
+            g.setOrientation(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM); g.setColors(new int[]{p.bg, clear | 0xE6000000, clear}, new float[]{0, 0.6f, 1}); clockShade.setBackground(g);
+        });
+        root.addView(clockShade, new FrameLayout.LayoutParams(-1, 0, Gravity.TOP));
+    }
     private void buildTop() {
         top = k.column(8);
         FrameLayout pill = new FrameLayout(this); k.glass(pill, 25);
@@ -379,7 +392,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         Gabi.press(regionChip, () -> k.tip(regionChip, "Daanvia keeps the map, search and routes on your phone, so it works with no signal or mobile data. Right now it covers " + s.regionName + "."));
         // Daanvia is in beta until its paid launch (1.0); the chip says so and explains it when tapped.
         TextView beta = chip("Beta");
-        Gabi.press(beta, () -> k.tip(beta, "Daanvia is in beta: it works for real riding, and it's still being improved. Something wrong? Settings › Support and test tools › Share report."));
+        Gabi.press(beta, () -> k.tip(beta, "Daanvia is in beta: it works for real riding, and it's still being improved. Something wrong? Settings › Help › Support and test tools › Share report."));
         chips.addView(regionChip); chips.addView(bikeChip); if (!BuildInfo.PLAY) chips.addView(beta);  // the Play app is the paid release
         top.addView(chips);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP); lp.leftMargin = lp.rightMargin = k.dp(14);
@@ -417,7 +430,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         fabMore = k.circle(IconDrawable.MORE, 50, GLASS, INK, this::rideMenu); fabMore.setVisibility(View.GONE); fabs.addView(fabMore);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END); lp.rightMargin = k.dp(16);
         root.addView(fabs, lp);
-        attribution = k.text("© OpenStreetMap contributors", 10.5f, 500, MUTED);
+        attribution = k.text("© OpenStreetMap contributors", 10.5f, 500, INK_SOFT);
+        theme.add(p -> attribution.setShadowLayer(k.dp(3), 0, 0, p.bg));  // readable over any part of the map
         FrameLayout.LayoutParams ap = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START); ap.leftMargin = k.dp(18);
         root.addView(attribution, ap);
     }
@@ -445,9 +459,52 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (link == null || !link.profileReady()) { notice("Set up your bike first"); openSettings(); return; }
         if (StreamService.navigationActive) { notice("The bike display is already on"); return; }
         if (!link.wifiOn()) { notice("Turn on Wi-Fi so Daanvia can connect to your bike"); return; }
-        if (!link.searching()) link.sendNavigation();
-        notice("Looking for your bike…"); paintConnect();
+        // A background search may be about to give up, so away from a ride the rider's own starts from the beginning.
+        if (!link.searching() || mode != Mode.RIDE && link.searchingQuietly()) link.sendNavigation();
+        // During a ride the button itself says it is connecting: a panel would cover the next turn.
+        if (mode == Mode.RIDE) { notice("Looking for your bike…"); paintConnect(); return; }
+        findAskedAt = SystemClock.elapsedRealtime(); findState = -1;
+        if (mode == Mode.FIND_BIKE) paintFind(); else go(Mode.FIND_BIKE);
     }
+
+    // ---- looking for the bike
+    private LinearLayout findSheet, findMore; private LinkArt findArt; private TextView findTitle, findText, findMain; private long findAskedAt; private int findState = -1;
+    /** The rider asked for the bike: how that is going, until it is connected or they close it. */
+    private LinearLayout buildFindBike() {
+        LinearLayout c = k.column(0); c.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout head = k.column(0); head.setGravity(Gravity.CENTER_HORIZONTAL); c.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        findArt = new LinkArt(k); head.addView(findArt.view);
+        findTitle = k.text("", 19, 750, INK); findTitle.setGravity(Gravity.CENTER); head.addView(findTitle);
+        findText = k.text("", 14, 500, MUTED); findText.setGravity(Gravity.CENTER); findText.setPadding(0, k.dp(4), 0, k.dp(6)); head.addView(findText);
+        findMain = k.text("", 15, 700, INK); findMain.setGravity(Gravity.CENTER); findMain.setMinHeight(k.dp(48));
+        Gabi.press(findMain, () -> { if (findState == LinkArt.LOST) connectBike(); else { link.stop(); go(Mode.EXPLORE); } });
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2); mp.topMargin = k.dp(8); c.addView(findMain, mp);
+        theme.add(p -> paintFindButton());
+        findMore = k.row(8);
+        // Scanning again is on Settings' first page, which opens the camera straight away.
+        for (TextView b : new TextView[]{k.ghost("Scan again", () -> { go(Mode.EXPLORE); openSettings("scan"); }), k.ghost("Ride without it", () -> { link.stop(); go(Mode.EXPLORE); })}) { b.setMinHeight(k.dp(48)); findMore.addView(b, new LinearLayout.LayoutParams(0, -2, 1)); }
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, -2); op.topMargin = k.dp(8); c.addView(findMore, op);
+        return c;
+    }
+    private void paintFindButton() {
+        boolean lost = findState == LinkArt.LOST; Gabi.Palette p = theme.palette;
+        findMain.setText(lost ? "Try again" : "Stop searching"); findMain.setTextColor(lost ? p.onAccent : p.ink); findMain.setBackground(Gabi.ripple(p, Gabi.round(lost ? p.accent : p.chip, k.dp(24)), k.dp(24)));
+    }
+    private void paintFind() {
+        ui.removeCallbacks(paintFind); if (mode != Mode.FIND_BIKE) return;
+        // The search begins a moment after it is asked for (Android may first want a permission).
+        long asked = SystemClock.elapsedRealtime() - findAskedAt;
+        int now = StreamService.navigationActive ? LinkArt.ON : link.searching() || asked < 3000 ? LinkArt.LOOKING : LinkArt.LOST;
+        if (now == LinkArt.LOOKING && asked < 3000) ui.postDelayed(paintFind, 3100 - asked);
+        // Daanvia goes on looking in the background, but the rider's question has its answer until they try again.
+        if (now == findState || now == LinkArt.LOOKING && findState == LinkArt.LOST) return;
+        findState = now; findArt.show(now);
+        findTitle.setText(now == LinkArt.ON ? "Connected" : now == LinkArt.LOOKING ? "Looking for your bike…" : "Couldn’t find your bike");
+        findText.setText(now == LinkArt.ON ? "Daanvia is on the bike display." : now == LinkArt.LOOKING ? "Turn the bike on and keep Wi-Fi on. You can keep using the map." : "Is it switched on? Is Wi-Fi on and the hotspot off? Is Carbit Ride closed?");
+        findMain.setVisibility(now == LinkArt.ON ? View.GONE : View.VISIBLE); findMore.setVisibility(now == LinkArt.LOST ? View.VISIBLE : View.GONE); paintFindButton();
+        if (now == LinkArt.ON) ui.postDelayed(() -> { if (mode == Mode.FIND_BIKE && findState == LinkArt.ON) go(Mode.EXPLORE); }, 2500);
+    }
+    private final Runnable paintFind = this::paintFind;
     /**
      * "Connect bike" during a ride while the bike display isn't on; "Connecting…" while Daanvia is looking for it. Not
      * without a saved bike: a rider on the phone alone has nothing to connect, and a ride is no time to set one up.
@@ -463,7 +520,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         boolean recenter = mode == Mode.RIDE && !ride.following();
         ((IconDrawable)fabIcon.getDrawable()).setColor(recenter ? theme.palette.ink : theme.palette.accent);
         paintConnect(); Gabi.show(fabVoice, mode == Mode.RIDE, k.dp(10)); Gabi.show(fabMore, mode == Mode.RIDE, k.dp(10)); paintVoice();
-        if (mode == Mode.RIDE) Gabi.show(fabLocate, recenter, k.dp(10)); else Gabi.show(fabLocate, mode == Mode.EXPLORE || mode == Mode.PIN || mode == Mode.SAVE || mode == Mode.SELECT, k.dp(10));
+        if (mode == Mode.RIDE) Gabi.show(fabLocate, recenter, k.dp(10)); else Gabi.show(fabLocate, mode == Mode.EXPLORE || mode == Mode.PIN || mode == Mode.SAVE || mode == Mode.SELECT || mode == Mode.FIND_BIKE, k.dp(10));
         paintMirror(); paintCompass();
     }
 
@@ -493,6 +550,25 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void toggleMirror() {
         if (link == null || !link.profileReady()) { notice("Set up your bike first"); openSettings(); return; }
         if (StreamService.mirroring) { link.stopMirror(); notice("Back to Daanvia directions on your bike"); return; }
+        // Said before Android's own question, which doesn't tell the rider that messages show on the bike too. During a
+        // ride the panel lies over the ride's bar and goes away again.
+        if (mode == Mode.RIDE) { askingMirror = true; sheet.swap(mirrorSheet); syncBack(); } else go(Mode.ASK_MIRROR);
+    }
+    private LinearLayout mirrorSheet;
+    /** The panel is up during a ride, over the ride's bar. */
+    private boolean askingMirror;
+    private LinearLayout buildAskMirror() {
+        LinearLayout c = k.column(0);
+        LinearLayout head = k.column(0); head.setGravity(Gravity.CENTER_HORIZONTAL); c.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        LinkArt art = new LinkArt(k); art.show(LinkArt.ON); head.addView(art.view);
+        TextView title = k.text("Mirror this phone to your bike", 19, 750, INK); title.setGravity(Gravity.CENTER); head.addView(title);
+        TextView text = k.text("Everything on the phone shows there, messages too. Your directions come back when you stop.", 14, 500, MUTED); text.setGravity(Gravity.CENTER); text.setPadding(0, k.dp(4), 0, k.dp(6)); head.addView(text);
+        TextView yes = k.primary("Continue", () -> { closeAskMirror(); askMirror(); }), no = k.ghost("Cancel", this::closeAskMirror); yes.setTextSize(15);
+        for (TextView b : new TextView[]{yes, no}) { b.setMinHeight(k.dp(48)); LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = k.dp(8); c.addView(b, lp); }
+        return c;
+    }
+    private void closeAskMirror() { if (mode == Mode.RIDE) { askingMirror = false; sheet.hide(); syncBack(); } else go(Mode.EXPLORE); }
+    private void askMirror() {
         try { startActivityForResult(getSystemService(android.media.projection.MediaProjectionManager.class).createScreenCaptureIntent(), 75); }
         catch (Exception e) { notice("Screen sharing isn’t available on this phone"); }
     }
@@ -568,24 +644,22 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     // ================================================================ explore
     private LinearLayout buildExplore() {
         LinearLayout c = k.column(0);
-        LinearLayout head = k.row(8);
-        TextView title = k.text("Ride somewhere", 19, 750, INK); head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(k.info("Search for a place, tap a saved place, or press and hold anywhere on the map to drop a pin. You can also share a place to Daanvia from Google Maps to save it here."));
-        c.addView(head);
-        exploreStatus = k.text("", 13, 500, MUTED); exploreStatus.setPadding(0, k.dp(4), 0, k.dp(14)); c.addView(exploreStatus);
-        c.addView(k.label("Saved places"));
-        ScrollView sv = new ScrollView(this); sv.setVerticalScrollBarEnabled(false);
-        LinearLayout lists = k.column(0); sv.addView(lists);
-        savedBox = k.column(0); lists.addView(savedBox);
-        TextView rl = k.label("Recent"); rl.setPadding(0, k.dp(12), 0, 0); lists.addView(rl);
-        recentsBox = k.column(0); lists.addView(recentsBox);
-        c.addView(sv, new LinearLayout.LayoutParams(-1, -2));
-        sv.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int max = Math.round(getResources().getDisplayMetrics().heightPixels * 0.42f), want = lists.getHeight() > max ? max : -2;
-            if (sv.getLayoutParams().height != want) { sv.getLayoutParams().height = want; sv.post(sv::requestLayout); }
-        });
+        // The first row is what a folded sheet still shows: the phone's screen being on the bike, and the saved places.
+        LinearLayout first = k.column(0); c.addView(first, new LinearLayout.LayoutParams(-1, -2));
+        TextView stop = k.mini("Stop", DANGER, WHITE, this::toggleMirror); stop.setMinHeight(k.dp(38));
+        mirrorRow = k.line(IconDrawable.MIRROR, "Your screen is on the bike", null, "Any app you open shows there", null, stop).row; mirrorRow.setVisibility(View.GONE); first.addView(mirrorRow);
+        LinearLayout places = k.row(8); first.addView(places, new LinearLayout.LayoutParams(-1, -2));
+        HorizontalScrollView savedScroll = new HorizontalScrollView(this); savedScroll.setHorizontalScrollBarEnabled(false); savedScroll.setHorizontalFadingEdgeEnabled(true); savedScroll.setFadingEdgeLength(k.dp(28)); savedScroll.setFillViewport(true);
+        savedBox = k.row(6); savedScroll.addView(savedBox, new FrameLayout.LayoutParams(-2, -2)); places.addView(savedScroll, new LinearLayout.LayoutParams(0, -2, 1));
+        places.addView(k.info("Search for a place, tap a saved place, or press and hold anywhere on the map to drop a pin. Hold a saved place to remove it. You can also share a place to Daanvia from Google Maps to save it here."));
+        exploreStatus = k.text("", 13, 500, MUTED); exploreStatus.setPadding(0, k.dp(8), 0, 0); c.addView(exploreStatus);
+        TextView rl = k.label("Recent"); rl.setPadding(0, k.dp(14), 0, 0); c.addView(rl);
+        recentsBox = k.column(0); c.addView(recentsBox);
+        // The last row's own height already leaves room under it: less padding than the other sheets.
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = -k.dp(10); c.setLayoutParams(lp);
         return c;
     }
+    private LinearLayout mirrorRow;
     /** How far a place is from the rider, or null before the first fix. */
     private String fromHere(double lat, double lon) { return s.fixAt > 0 ? Gabi.distance(GeoMath.distance(s.lat, s.lon, lat, lon)) : null; }
     /** Under a pin or a place being saved: how far it is, else the area it's in, else that it's outside the maps ({@code outside}). */
@@ -597,11 +671,21 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         savedBox.removeAllViews(); savedTheme.clear();
         List<Bookmarks.Place> saved = bookmarks.all();
         for (Bookmarks.Place b : saved) {
-            LinearLayout row = search.starRow(sk, b, b.name, s.inRegion(b.lat, b.lon) ? "Hold to remove" : "Outside " + s.regionName + " · hold to remove", fromHere(b.lat, b.lon));
-            row.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); bookmarks.remove(b.lat, b.lon); paintSaved(); notice("Removed " + b.name, () -> { bookmarks.save(b.name, b.lat, b.lon); paintSaved(); }); return true; });
-            savedBox.addView(row);
+            String far = fromHere(b.lat, b.lon); LinearLayout chip = placeChip(IconDrawable.STAR_FILLED, b.name, far, () -> choose(b.lat, b.lon, b.name));
+            chip.setContentDescription(b.name + (far == null ? "" : ", " + far + " away") + (s.inRegion(b.lat, b.lon) ? "" : ", outside " + s.regionName) + ". Hold to remove");
+            chip.setOnLongClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); bookmarks.remove(b.lat, b.lon); paintSaved(); notice("Removed " + b.name, () -> { bookmarks.save(b.name, b.lat, b.lon); paintSaved(); }); return true; });
+            savedBox.addView(chip);
         }
-        if (saved.isEmpty()) savedBox.addView(sk.listRow(IconDrawable.STAR, "No saved places yet", "Tap the star on a place, or share one to Daanvia from Google Maps", null, null));
+        if (!saved.isEmpty()) return;
+        // The middle of the map is where the rider is until they move it, so this saves the spot they are looking at.
+        savedBox.addView(placeChip(IconDrawable.STAR, "Save a place", null, () -> { if (map == null) return; LatLng at = map.getCameraPosition().target; openSave("", at.getLatitude(), at.getLongitude()); }));
+        savedBox.addView(sk.single(sk.text("Or share one from Google Maps", 12, 500, MUTED)));
+    }
+    private LinearLayout placeChip(int icon, String name, String far, Runnable action) {
+        LinearLayout c = sk.row(6); c.setPadding(sk.dp(11), 0, sk.dp(13), 0); c.setMinimumHeight(sk.dp(36)); sk.t.add(p -> c.setBackground(Gabi.ripple(p, Gabi.round(p.chip, sk.dp(18)), sk.dp(18))));
+        c.addView(sk.icon(icon, 15, ACCENT)); TextView t = sk.single(sk.text(name, 13.5f, 650, INK)); t.setMaxWidth(sk.dp(170)); c.addView(t);
+        if (far != null) c.addView(sk.num(far, 12, 500, MUTED));
+        Gabi.press(c, action); return c;
     }
     private void paintRecents() {
         paintSaved();
@@ -610,9 +694,16 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         for (int i = 0; i < r.length() && shown < 3; i++) {
             JSONObject o = r.optJSONObject(i); if (o == null) continue;
             double lat = o.optDouble("lat"), lon = o.optDouble("lon"); String name = search.branchName(Lots.renamed(o.optString("name")), lat, lon);
-            recentsBox.addView(ck.listRow(IconDrawable.CLOCK, name, "Ridden recently", fromHere(lat, lon), () -> choose(lat, lon, name))); shown++;
+            recentsBox.addView(recentRow(IconDrawable.CLOCK, name, INK, fromHere(lat, lon), () -> choose(lat, lon, name))); shown++;
         }
-        if (shown == 0) recentsBox.addView(ck.listRow(IconDrawable.PIN, "No rides yet", "Places you ride to show up here. Long-press the map to drop a pin.", null, null));
+        if (shown == 0) recentsBox.addView(recentRow(IconDrawable.PIN, "Places you ride to show up here", MUTED, null, null));
+    }
+    /** One line for a ride: the heading already says what these are. */
+    private LinearLayout recentRow(int icon, String name, Gabi.Role ink, String far, Runnable action) {
+        LinearLayout r = ck.row(12); r.setMinimumHeight(ck.dp(48)); r.addView(ck.icon(icon, 18, MUTED));
+        r.addView(ck.single(ck.text(name, 15, 600, ink)), new LinearLayout.LayoutParams(0, -2, 1));
+        if (far != null) r.addView(ck.num(far, 12.5f, 600, MUTED));
+        if (action != null) Gabi.press(r, action); return r;
     }
     /** Search history, shown in the search bar. */
     private JSONArray recents() { return list("recents"); }
@@ -713,7 +804,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             // A named place within 60 m ("Parking lot near Gaisano Country Mall") tells look-alike lots apart best; else the street.
             String place = nearestPlace(l.lat, l.lon, 60), street = place == null ? Branches.street(l.lat, l.lon, s.roadIndex, 150) : null;
             where = place != null ? " near " + place : street != null ? " · " + street : "";
-            lotStreets.put(l.id, where);
+            if (place != null || s.roadsReady()) lotStreets.put(l.id, where);  // the street isn't known until the area's roads are read
         }
         return n + where;
     }
@@ -728,12 +819,26 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         return best;
     }
     private final java.util.HashMap<String, String> lotStreets = new java.util.HashMap<>();
-    private LinearLayout parkList; private int parkListCount = -1;
-    private void toggleArrivalParking() {
-        if (parkList.getVisibility() == View.VISIBLE) { parkList.setVisibility(View.GONE); parkList.removeAllViews(); return; }
+    private LinearLayout parkList; private TextView parkAll; private Object parkShown; private boolean parkOpen;
+    private void toggleArrivalParking() { parkOpen = !parkOpen; parkShown = null; paintArrivalParking(true); }
+    /** Rebuilt only when the lots, the choice to see them all or the theme change: the route card paints on every fix. */
+    private void paintArrivalParking(boolean mine) {
+        int lots = mine ? s.nearbyParking.size() : 0; parkRow.setVisibility(lots > 0 ? View.VISIBLE : View.GONE);
+        if (lots == 0) { parkShown = null; parkOpen = false; return; }
+        List<Object> now = Arrays.asList(s.nearbyParking, destLat, destLon, parkOpen, theme.palette, s.roadsReady()); if (now.equals(parkShown)) return; parkShown = now;
+        parkText.setText(lots + " parking " + (lots == 1 ? "spot" : "spots") + " near arrival"); parkAll.setVisibility(lots > 2 ? View.VISIBLE : View.GONE); parkAll.setText(parkOpen ? "Show fewer" : "See all");
         List<Lots.Lot> near = new ArrayList<>(); for (JSONObject o : s.nearbyParking) near.add(new Lots.Lot(o));
-        Lots.rank(near, destLat, destLon); parkListCount = near.size();
-        parkList.removeAllViews(); parkTheme.clear(); search.addLots(pk, parkList, near, null, destLat, destLon, 4); parkList.setVisibility(View.VISIBLE);
+        Lots.rank(near, destLat, destLon); parkList.removeAllViews(); parkTheme.clear();
+        parkList.setShowDividers(parkOpen ? LinearLayout.SHOW_DIVIDER_NONE : LinearLayout.SHOW_DIVIDER_MIDDLE);  // the full list draws branches of its own
+        if (parkOpen) { search.addLots(pk, parkList, near, null, destLat, destLon, 4); return; }
+        for (Lots.Lot l : near.subList(0, Math.min(2, near.size()))) {
+            LinearLayout r = pk.row(10); r.setMinimumHeight(pk.dp(42)); r.setPadding(0, pk.dp(4), 0, pk.dp(4));
+            LinearLayout names = pk.column(0); names.addView(pk.single(pk.text(lotName(l, null), 13.5f, 650, INK)));
+            String facts = l.facts(false); if (!facts.isEmpty()) names.addView(pk.single(pk.text(facts.equals("Motorcycles") ? "Motorcycles can park here" : facts, 12, 500, MUTED))); r.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+            if (!l.price().isEmpty()) { TextView price = pk.single(pk.num(l.price(), 13, 750, ACCENT)); price.setMaxWidth(pk.dp(110)); r.addView(price); }
+            r.addView(pk.num(Gabi.distance(GeoMath.distance(destLat, destLon, l.lat, l.lon)), 12.5f, 600, MUTED));
+            Gabi.press(r, () -> openLot(l, null)); parkList.addView(r);
+        }
     }
     private void openLot(Lots.Lot l, String parent) {
         lot = l; lotParent = parent; hideKeyboard();
@@ -796,7 +901,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         head.addView(tc, new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(k.circle(IconDrawable.CLOSE, 38, CHIP, MUTED, () -> go(Mode.EXPLORE)));
         c.addView(head);
-        saveName = input("Name, e.g. Balay ni Drave", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS); c.addView(saveName, new LinearLayout.LayoutParams(-1, k.dp(52)));
+        saveName = input("Name, e.g. Home", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS); c.addView(saveName, new LinearLayout.LayoutParams(-1, k.dp(52)));
         LinearLayout btns = k.row(8);
         btns.addView(k.ghost("Ride here", () -> { String n = saveName.getText().toString().trim(); choose(saveLat, saveLon, n.isEmpty() ? "Map pin" : n); }), new LinearLayout.LayoutParams(0, -2, 1));
         btns.addView(k.primary("Save", () -> {
@@ -863,8 +968,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         // Minutes on their own line, distance and arrival under them: side by side, a long arrival time wrapped and large
         // system font sizes pushed the minutes out of the card.
         LinearLayout etaRow = k.row(10); etaRow.setGravity(Gravity.CENTER_VERTICAL); etaRow.setPadding(0, k.dp(4), 0, 0);
-        routeEta = k.single(k.num("—", 40, 800, INK)); routeEta.setLetterSpacing(-0.03f); etaRow.addView(routeEta, new LinearLayout.LayoutParams(0, -2, 1));
-        routeMeta = k.single(k.num("", 15, 600, MUTED)); routeMeta.setPadding(0, 0, 0, k.dp(2));
+        routeEta = k.single(k.num("—", 38, 800, INK)); routeEta.setLetterSpacing(-0.03f); etaRow.addView(routeEta, new LinearLayout.LayoutParams(0, -2, 1));
+        routeMeta = k.single(k.num("", 14, 600, MUTED)); routeMeta.setPadding(0, 0, 0, k.dp(2));
         etaRow.addView(k.info("Rough offline estimate. Live traffic, current signal waits and roadworks are unavailable. Times use the downloaded road data with a fixed general allowance. Time-of-day congestion is unknown. Routes use scooter access rules in the downloaded map."));
         c.addView(etaRow); c.addView(routeMeta);
         shimmer = new View(this); k.fill(shimmer, 2, ACCENT); shimmer.setPivotX(0);
@@ -880,14 +985,14 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             picker.open(point);notice("Download the start, destination and connecting areas. Update older areas in Settings.");
         });c.addView(coverageButton);
         View gap = new View(this); c.addView(gap, new LinearLayout.LayoutParams(1, k.dp(12)));
-        parkRow = k.row(10); parkRow.setPadding(k.dp(12), k.dp(10), k.dp(12), k.dp(10)); k.fill(parkRow, 16, ACCENT_SOFT);
-        parkRow.addView(k.icon(IconDrawable.PARK, 18, ACCENT)); parkText = k.text("", 13, 600, INK_SOFT); parkRow.addView(parkText, new LinearLayout.LayoutParams(0, -2, 1));
-        parkRow.addView(k.icon(IconDrawable.CHEVRON, 16, INK_SOFT));
-        c.addView(parkRow);
-        // Tap to see which lots they are: each by its name, its place, or its street, nearest to the destination first.
-        parkList = k.column(0); parkList.setVisibility(View.GONE); c.addView(parkList);
-        Gabi.press(parkRow, this::toggleArrivalParking);
-        simNote = k.text("The demo moves by itself so you can check the bike display while parked. Don’t follow it while riding.", 12.5f, 500, MUTED);
+        // The parking near the destination: the best two on the card, each by its name, its place, or its street, with its
+        // price; all of them behind See all.
+        parkRow = k.lines(); parkRow.setPadding(k.dp(12), k.dp(3), k.dp(12), k.dp(3)); k.fill(parkRow, 16, ACCENT_SOFT);
+        LinearLayout parkHead = k.row(10); parkHead.setMinimumHeight(k.dp(36)); parkHead.addView(k.icon(IconDrawable.PARK, 20, ACCENT));
+        parkText = k.single(k.text("", 14, 700, INK)); parkHead.addView(parkText, new LinearLayout.LayoutParams(0, -2, 1));
+        parkAll = k.mini("See all", null, ACCENT, this::toggleArrivalParking); parkHead.addView(parkAll);
+        parkRow.addView(parkHead); parkList = k.lines(); parkRow.addView(parkList); c.addView(parkRow);
+        simNote = k.text("It moves by itself, so you can check the directions and the bike display while parked. Don’t follow it while riding.", 12.5f, 500, MUTED);
         simNote.setPadding(0, k.dp(10), 0, 0); c.addView(simNote);
         // OPPO, OnePlus and realme close apps mid-ride unless set up: said here, before Start, instead of over the turn card
         // once the ride has begun.
@@ -918,7 +1023,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void markSaved() { routeSaved = destName != null && bookmarks.find(destLat, destLon) != null; }
     private void paintRoute() {
         boolean mine = destName != null && destName.equals(s.destination) && !s.shape.isEmpty();
-        routeName.setText(demoTrip ? "Demo ride" : destName == null ? "" : destName);
+        routeName.setText(demoTrip ? "Practice ride" : destName == null ? "" : destName);
         boolean busy = s.routing || pendingPlan;
         ((View)shimmer.getParent()).setVisibility(busy ? View.VISIBLE : View.GONE);
         if (busy && !shimmerAnim.isStarted()) shimmerAnim.start(); else if (!busy && shimmerAnim.isStarted()) shimmerAnim.cancel();
@@ -926,7 +1031,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         else if (pendingPlan) { routeEta.setText("—"); routeMeta.setText(""); routeStatus.setText("Finding your location…"); }
         else if (mine) {
             routeEta.setText(Gabi.minutes(s.seconds)); routeMeta.setText(Gabi.distance(s.remaining) + " · arrive " + Gabi.clock(s.seconds));
-            routeStatus.setText(s.simulation ? "Demo route ready" : s.privateRoad ? "This place is inside a private subdivision. Expect a guardhouse and have your ID ready, or ride to a spot outside the gate."
+            routeStatus.setText(s.simulation ? "" : s.privateRoad ? "This place is inside a private subdivision. Expect a guardhouse and have your ID ready, or ride to a spot outside the gate."
                 : s.endsShort > 80 ? "The route ends at the nearest road it can reach, " + Gabi.distance(s.endsShort) + " from the place. The way in may be private or customers-only."
                 : s.gates > 0 ? (s.gates == 1 ? "A mapped gate may be on this route." : s.gates + " mapped gates may be on this route.") + " Check access; these are not confirmed guardhouses." : "");
             if(!s.simulation&&s.startsShort>80)routeStatus.append((routeStatus.length()>0?"\n":"")+"Guidance starts on a reachable road "+Gabi.distance(s.startsShort)+" from your location. Check the way out before starting.");
@@ -938,14 +1043,10 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         coverageButton.setVisibility(!busy && ((!mine && noMap) || (mine && s.coverageGap!=null)) ? View.VISIBLE : View.GONE);
         routeStatus.setVisibility(routeStatus.length() == 0 ? View.GONE : View.VISIBLE);
         routePicker.render(mine?s.routeChoices:Collections.emptyList(),s.selectedRoute,NavSession.OFFLINE_TIME_ALLOWANCE,busy);
-        int lots = s.nearbyParking.size(), priced = 0;
-        for (JSONObject l : s.nearbyParking) if (!MapStyle.priceOf(l).isEmpty()) priced++;
-        parkRow.setVisibility(mine && lots > 0 ? View.VISIBLE : View.GONE);
-        if (!(mine && lots > 0) || lots != parkListCount) { parkList.setVisibility(View.GONE); parkList.removeAllViews(); }
-        parkText.setText(lots + " parking " + (lots == 1 ? "spot" : "spots") + " near arrival" + (priced > 0 ? " · " + priced + " with a saved rate" : ""));
+        paintArrivalParking(mine);
         simNote.setVisibility(demoTrip ? View.VISIBLE : View.GONE);
         keepRow.setVisibility(!demoTrip && KeepAlive.colorOs() != null && !KeepAlive.colorOsDone(this) ? View.VISIBLE : View.GONE);
-        startBtn.setText(demoTrip ? "Start demo" : "Start ride");
+        startBtn.setText(demoTrip ? "Start practice" : "Start ride");
         boolean can = mine && !s.routing; startRow.setAlpha(can ? 1f : 0.45f);
         routeStar.setVisibility(demoTrip ? View.GONE : View.VISIBLE);
         if (starShown == null || starShown != routeSaved || starPalette != theme.palette) {
@@ -959,7 +1060,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (status == null) return "";
         if (status.startsWith("Outside")) return s.regions.size() > 1 ? "That place isn’t covered by the maps on your phone yet." : "That place is outside " + s.regionName + " for now.";
         if (status.startsWith("Start and destination")) return "Update both offline areas to the same map build, then preview this trip again.";
-        if (status.contains("unconnected")) return "Your destination isn’t in your downloaded areas. Download the area that includes it in Settings › Maps.";
+        if (status.contains("unconnected")) return "Your destination isn’t in your downloaded areas. Download the area that includes it in Settings › Downloads.";
         if (status.startsWith("No offline route")) return "Couldn’t find a route there. Try a spot on a nearby road.";
         if (status.startsWith("Wait")) return "Getting the map ready…";
         return "";
@@ -1095,7 +1196,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (++resumeTries < 80) ui.postDelayed(this, 1500); else notice("Your ride is ready. Tap Start ride once GPS is clear.");
     } };
 
-    /** Simulated ride over the region's sample route, started from Settings › Testing. */
+    /** Simulated ride over the region's sample route, started from Settings › Help. */
     private void demo() {
         if (s.active) { notice("End the current ride first"); return; }
         if (!s.ready) { pendingDemo = true; notice("Getting the map ready first…"); return; }
@@ -1227,7 +1328,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void go(Mode next) {
         // Leaving the stop search without a stop: back to the trip, as it was.
         if (next == Mode.EXPLORE && pickStops != null) { List<TripStop> keep = pickStops; pickStops = null; search.hint("Search a place"); openPlanner(keep, false); }
-        Mode prev = mode; mode = next; AreaStore.hold(this, next == Mode.SELECT);
+        Mode prev = mode; mode = next; askingMirror = false; AreaStore.hold(this, next == Mode.SELECT);
         // A route on screen or a ride starting: the bike display is wanted now, so look for it at once.
         if ((next == Mode.ROUTE || next == Mode.RIDE) && prev != next) lookNow();
         boolean searching = next == Mode.SEARCH, riding = next == Mode.RIDE;
@@ -1237,7 +1338,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         else if (searching) search.open();
         else if (prev == Mode.SEARCH) { hideKeyboard(); search.hide(); }
         if (next == Mode.SEARCH && (prev == Mode.LOT || prev == Mode.RESULTS)) { layoutInsets(); paintLocateFab(); paintMap(); syncBack(); return; }
-        Gabi.show(top, next == Mode.EXPLORE || next == Mode.PIN, -k.dp(14));
+        Gabi.show(top, next == Mode.EXPLORE || next == Mode.PIN || next == Mode.FIND_BIKE || next == Mode.ASK_MIRROR, -k.dp(14));
+        clockShade.setVisibility(riding || next == Mode.SELECT ? View.GONE : View.VISIBLE);
         if (prev == Mode.SAVE && next != Mode.SAVE) hideKeyboard();
         ride.show(riding);
         if (layersReady) MapStyle.placesWhileRiding(style, riding);
@@ -1251,6 +1353,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             case LOT: sheet.swap(lotSheet); break;
             case PARK_FORM: sheet.swap(parkForm); parkName.requestFocus(); ui.postDelayed(() -> { if (mode == Mode.PARK_FORM) showKeyboard(parkName); }, 120); break;
             case SEARCH: sheet.hide(); break;
+            case FIND_BIKE: findState = -1; paintFind(); sheet.swap(findSheet); break;
+            case ASK_MIRROR: sheet.swap(mirrorSheet); break;
             case RESULTS: pins(resultsShown); sheet.swap(resultsSheet); break;
             case RIDE: sheet.hide(); ride.enter(); painter.puckStale(); break;
         }
@@ -1270,7 +1374,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (status.startsWith("GPS is off")) return "Location is off. Turn it on for directions";
         if (status.startsWith("Could not pick up the ride")) return "Couldn't pick up your ride: no GPS or no route. Start it again from the map";
         if (status.startsWith("Voice engine unavailable") || status.startsWith("Install an English voice")) return "No voice for directions on this phone. Install an English voice in Android's text-to-speech settings";
-        if (status.startsWith("Using the phone's default voice")) return "Spoken directions may stop without signal. Settings › Get ready to ride shows how to fix it";
+        if (status.startsWith("Using the phone's default voice")) return "Spoken directions may stop without signal. Settings › Bike › Get ready to ride shows how to fix it";
         return null;
     }
 
@@ -1306,7 +1410,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
                 () -> { try { startActivity(new Intent(BuildInfo.PLAY ? android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS : Intent.ACTION_DELETE, android.net.Uri.parse("package:" + MoveActivity.OLD_APP))); } catch (Exception ignored) {} }, 30000);  // Play's build can't ask to uninstall: the old app's page has the button
         }
         if (!resumeOffered && started && s.ready && !s.active && mode == Mode.EXPLORE) { resumeOffered = true; offerResume(); }
-        exploreStatus.setText(!s.ready ? "Getting the map ready…" : s.status.startsWith("Offline region could not load") ? "The map couldn't load. Open Settings › Support." : "");
+        exploreStatus.setText(!s.ready ? "Getting the map ready…" : s.status.startsWith("Offline region could not load") ? "The map couldn't load. Open Settings › Help." : "");
         exploreStatus.setVisibility(exploreStatus.length() == 0 ? View.GONE : View.VISIBLE);
         // What the ride reports (a reroute that failed, location switched off, no voice) is shown once as a notice: the
         // route sheet that shows the status otherwise is hidden during a ride.
@@ -1319,6 +1423,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             String done = s.finished; if (done != null) { s.finished = null; notice("Arrived at " + done + " · ride ended"); }
         }
         if (mode == Mode.ROUTE) paintRoute();
+        if (mode == Mode.FIND_BIKE) paintFind();
+        mirrorRow.setVisibility(StreamService.mirroring ? View.VISIBLE : View.GONE);
         ride.paint(mode == Mode.RIDE);
         painter.checkRoads();
         paintMap();
@@ -1378,7 +1484,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
 
     // ================================================================ GPS & screens
     private void locate() {
-        if (s.active && s.simulation) { notice("End simulation before starting GPS"); return; }
+        if (s.active && s.simulation) { notice("End the practice ride first"); return; }
         if (!Here.allowed(this)) { requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 71); return; }
         if (!here.enabled()) {
             // Google's one-tap dialog turns Location on right here; without Play services the rider goes to quick settings.
@@ -1426,7 +1532,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
                 notice("New map data for " + what + size, "Update", () -> {
                     AreaStore.State now = AreaStore.state();
                     if (s.active || now != null && now.running) { notice("Finish the ride or download first"); return; }
-                    if (due.isEmpty()) { notice("This area changed. Remove it in Settings › Maps and download it again."); return; }
+                    if (due.isEmpty()) { notice("This area changed. Remove it in Settings › Downloads and download it again."); return; }
                     notice("Updating " + what + "…"); android.content.Context app = getApplicationContext();
                     new Thread(() -> AreaStore.updateAll(app, cat, due, false, new java.util.concurrent.atomic.AtomicBoolean()), "daanvia-map-update").start();
                 }, 15000);
@@ -1527,5 +1633,5 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     public void onLog() {}
     public void onChanged() { refresh(); if (StreamService.navigationActive) lookStep = 0; }
     public void onPermissionsMissing() { notice("Allow Nearby devices and precise location so Daanvia can find your bike"); }
-    public void onNavigationStarted() { link.settle(); notice("Connected. Daanvia is on the bike display."); refresh(); if (mode == Mode.RIDE) ride.armBikeMode(); }
+    public void onNavigationStarted() { link.settle(); if (mode != Mode.FIND_BIKE) notice("Connected. Daanvia is on the bike display."); refresh(); if (mode == Mode.RIDE) ride.armBikeMode(); }
 }

@@ -54,7 +54,7 @@ Done 2026-12-20:
 - **Privacy policy:** the URL above.
 - **Sign in details** (was "App access"): **No**, no part of the app is restricted. There's no account, password or
   access code; the bike's QR code only pairs hardware. If review ever asks how to see the bike display: Settings ›
-  Bike display shows a live preview, and Settings › Help › Demo ride plays a sample route.
+  Display shows a live preview, and Settings › Help › Practice ride plays a route by itself.
 - **Ads:** No, the app doesn't contain ads.
 - **Content rating:** category "All other app types". No violence, sexuality, language, controlled substances,
   gambling or user-generated content. Users can't talk to each other. The app doesn't share the user's location with
@@ -185,8 +185,9 @@ Release 1.0.2 (88), built 2026-12-31, replaces 1.0.1 on both tracks. Release not
   • Long trips stay on the national highway instead of leaving it for back roads.
   • Routes avoid roads reported closed, and the route card names roadworks.
   • Your downloaded maps update by themselves on Wi-Fi.
-  • Ride with the phone alone: choose Phone only or Phone and bike when you start.
-  • Put your own picture on the bike display instead of the map, at the size you like.
+  • More map on screen, parking on the route card, and shorter Settings pages.
+  • Ride with the phone alone, without a bike display.
+  • Put your own picture on the bike display instead of the map.
   • Take the turn card, street names, trip card, arrow or speed card off the bike display.
   </en-US>
   ```

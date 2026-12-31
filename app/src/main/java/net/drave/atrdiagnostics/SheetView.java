@@ -31,6 +31,8 @@ public final class SheetView extends FrameLayout {
         scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
         addView(scroll, new LayoutParams(-1, -2));
         kit.glass(this, 30);
+        // Solid: see-through, the map's names ran through the sheet's own words.
+        kit.t.add(p -> setBackground(Gabi.round(p.glassStrong | 0xFF000000, kit.dp(30), p.stroke, kit.dp(1))));
         spring = new SpringAnimation(this, DynamicAnimation.TRANSLATION_Y, 0);
         spring.getSpring().setStiffness(520f).setDampingRatio(0.82f);
         spring.addUpdateListener((a, v, vel) -> report());
@@ -58,7 +60,8 @@ public final class SheetView extends FrameLayout {
         if (current != null) body.removeView(current);
         current = next;
         if (next.getParent() != null) ((ViewGroup)next.getParent()).removeView(next);
-        body.addView(next, new LinearLayout.LayoutParams(-1, -2));
+        // Content may bring its own margins (the map's sheet ends in tall rows and needs less room under them).
+        body.addView(next, next.getLayoutParams() instanceof LinearLayout.LayoutParams ? next.getLayoutParams() : new LinearLayout.LayoutParams(-1, -2));
         scroll.scrollTo(0, 0);
         collapsed = false;
         boolean wasHidden = getVisibility() != VISIBLE;

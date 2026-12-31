@@ -37,9 +37,9 @@ final class RideScreen {
 
     private final Activity a; private final NavSession s; private final Gabi.Kit k; private final MapView mapView; private final Handler ui; private final HomeLayout lay; private final Host host;
     private MapLibreMap map;
-    /** The turn card (with the "Then" chip under it) and the ETA bar, placed by HomeActivity's layout. */
+    /** The turn card (what comes after the turn on its last line) and the ETA bar, placed by HomeActivity's layout. */
     LinearLayout top, bar;
-    private LinearLayout maneuver, thenChip; private ImageView maneuverIcon, thenIcon; private TextView maneuverDist, maneuverStreet, thenText, etaMin, etaMeta, endBtn, blockBtn, simBadge, tftBadge;
+    private LinearLayout thenRow; private View thenLine; private ImageView maneuverIcon, thenIcon; private TextView maneuverDist, maneuverStreet, thenText, etaMin, etaMeta, endBtn, blockBtn, tftBadge;
     private int shownManeuver = -1; private boolean endArmed, blockArmed;
 
     RideScreen(Activity a, NavSession s, Gabi.Kit k, FrameLayout root, MapView mapView, Handler ui, HomeLayout lay, Host host) {
@@ -54,7 +54,8 @@ final class RideScreen {
     void attach(MapLibreMap m) { map = m; }
 
     private void build(FrameLayout root) {
-        maneuver = k.row(14); maneuver.setPadding(k.dp(14), k.dp(14), k.dp(18), k.dp(14)); k.glass(maneuver, 26);
+        LinearLayout card = top = k.column(0); card.setPadding(k.dp(14), k.dp(14), k.dp(14), k.dp(14)); k.glass(card, 26);
+        LinearLayout maneuver = k.row(14); card.addView(maneuver, new LinearLayout.LayoutParams(-1, -2));
         FrameLayout tile = new FrameLayout(a); k.fill(tile, 18, ACCENT);
         maneuverIcon = k.icon(IconDrawable.STRAIGHT, 36, ON_ACCENT); ((IconDrawable)maneuverIcon.getDrawable()).stroke(2.6f);
         tile.addView(maneuverIcon, new FrameLayout.LayoutParams(k.dp(36), k.dp(36), Gravity.CENTER));
@@ -63,26 +64,24 @@ final class RideScreen {
         maneuverDist = k.num("", 32, 800, INK); maneuverDist.setLetterSpacing(-0.02f); mt.addView(maneuverDist);
         maneuverStreet = k.single(k.text("", 15, 600, INK_SOFT)); mt.addView(maneuverStreet);
         maneuver.addView(mt, new LinearLayout.LayoutParams(0, -2, 1));
-        maneuver.setContentDescription("Repeat next direction"); Gabi.press(maneuver, () -> { if (s.active) a.startService(new Intent(a, NavService.class).setAction("repeat")); });
-        top = k.column(6); top.setClipChildren(false); top.setClipToPadding(false);
-        top.addView(maneuver, new LinearLayout.LayoutParams(-1, -2));
+        card.setContentDescription("Repeat next direction"); Gabi.press(card, () -> { if (s.active) a.startService(new Intent(a, NavService.class).setAction("repeat")); });
         FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP); ml.leftMargin = ml.rightMargin = k.dp(10);
         root.addView(top, ml); top.setVisibility(View.GONE);
 
-        thenChip = k.row(6); thenChip.setPadding(k.dp(12), k.dp(7), k.dp(14), k.dp(7)); k.glass(thenChip, 14);
-        thenChip.addView(k.text("Then", 12.5f, 650, MUTED)); thenIcon = k.icon(IconDrawable.RIGHT, 16, INK); thenChip.addView(thenIcon);
-        thenText = k.single(k.text("", 12.5f, 650, INK_SOFT)); thenText.setMaxWidth(k.dp(200)); thenChip.addView(thenText);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2); tl.leftMargin = k.dp(12);
-        top.addView(thenChip, tl); thenChip.setVisibility(View.GONE);
+        thenLine = new View(a); k.t.add(p -> thenLine.setBackgroundColor(p.stroke));
+        LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(-1, k.dp(1)); ll.topMargin = k.dp(10); card.addView(thenLine, ll);
+        thenRow = k.row(6); thenRow.setPadding(0, k.dp(8), 0, 0);
+        thenRow.addView(k.text("Then", 12.5f, 650, MUTED)); thenIcon = k.icon(IconDrawable.RIGHT, 16, INK); thenRow.addView(thenIcon);
+        thenText = k.single(k.text("", 12.5f, 650, INK_SOFT)); thenRow.addView(thenText, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(thenRow); showThen(false);
 
-        // The bar is one row: time and distance, Blocked, End. The DEMO and "On bike" chips sit just above it, so the row
-        // never runs out of width (side by side on a 6.7" phone they squeezed the text into a column, one word a line).
+        // The bar is one row: time and distance, Blocked, End. The "On bike" chip sits just above it, so the row never runs
+        // out of width (side by side on a 6.7" phone they squeezed the text into a column, one word a line).
         bar = k.column(6);
         LinearLayout chips = k.row(6); chips.setPadding(k.dp(6), 0, 0, 0); bar.addView(chips);
         LinearLayout panel = k.row(12); panel.setPadding(k.dp(20), k.dp(10), k.dp(10), k.dp(10)); k.glass(panel, 30); bar.addView(panel);
         LinearLayout et = k.column(3);
         etaMin = k.single(k.num("", 25, 800, INK)); et.addView(etaMin);
-        simBadge = k.single(k.chip("DEMO", ACCENT_SOFT, ACCENT)); simBadge.setTextSize(10.5f); simBadge.setLetterSpacing(0.08f); chips.addView(simBadge);
         tftBadge = k.single(k.chip("On bike · Map", OK_SOFT, OK)); tftBadge.setTextSize(11.5f); chips.addView(tftBadge);
         // Tap: the bike shows its own screen with the turn arrow and distance (like Carbit's closed map), or the map again.
         tftBadge.setContentDescription("Switch the bike display between the map and turn arrows");
@@ -93,11 +92,12 @@ final class RideScreen {
         });
         etaMeta = k.single(k.num("", 13, 600, MUTED)); et.addView(etaMeta);
         panel.addView(et, new LinearLayout.LayoutParams(0, -2, 1));
-        endBtn = oneLine(k.pill("End", 800, DANGER, WHITE, this::onEnd)); endBtn.setPadding(k.dp(20), 0, k.dp(20), 0);
+        endBtn = oneLine(k.pill("End", 800, DANGER, WHITE, this::onEnd));
         // The offline map can't know about closures: the rider marks the road ahead blocked and gets a way around it.
-        blockBtn = oneLine(k.pill("Blocked", 800, CHIP, INK, this::onBlocked)); blockBtn.setPadding(k.dp(16), 0, k.dp(16), 0);
-        panel.addView(blockBtn); LinearLayout.LayoutParams bl = (LinearLayout.LayoutParams)blockBtn.getLayoutParams(); bl.rightMargin = k.dp(8); blockBtn.setLayoutParams(bl);
-        panel.addView(endBtn);
+        blockBtn = oneLine(k.pill("Blocked", 800, CHIP, INK, this::onBlocked));
+        endBtn.setPadding(k.dp(16), 0, k.dp(16), 0); blockBtn.setPadding(k.dp(10), 0, k.dp(10), 0);
+        for (TextView b : new TextView[]{endBtn, blockBtn}) b.setMinWidth(k.dp(86));  // the same width; End grows for "Tap to end"
+        LinearLayout buttons = k.row(8); buttons.addView(blockBtn); buttons.addView(endBtn); panel.addView(buttons);
         FrameLayout.LayoutParams el = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); el.leftMargin = el.rightMargin = k.dp(10);
         root.addView(bar, el); bar.setVisibility(View.GONE);
     }
@@ -107,8 +107,13 @@ final class RideScreen {
     private static TextView oneLine(TextView v) { v.setMaxLines(1); v.setEllipsize(android.text.TextUtils.TruncateAt.END); return v; }
     /** Fade the turn card and ETA bar in or out with the ride mode. */
     void show(boolean riding) {
-        Gabi.show(top, riding, -k.dp(24)); if (!riding) thenChip.setVisibility(View.GONE);
+        Gabi.show(top, riding, -k.dp(24)); if (!riding) showThen(false);
         Gabi.show(bar, riding, k.dp(24));
+    }
+    private void showThen(boolean on) {
+        if (on == (thenRow.getVisibility() == View.VISIBLE)) return;
+        thenRow.setVisibility(on ? View.VISIBLE : View.GONE); thenLine.setVisibility(on ? View.VISIBLE : View.GONE);
+        top.setPadding(k.dp(14), k.dp(14), k.dp(14), k.dp(on ? 9 : 14));
     }
     /** "On bike · Map" or "On bike · Arrows" while the bike display is connected. */
     private void paintBikeBadge() {
@@ -176,7 +181,7 @@ final class RideScreen {
         int idx = s.maneuver; TurnCard card = TurnCard.of(s.maneuvers, idx, s.instruction, s.destination);
         boolean stale = s.gpsStale(); Gabi.Palette p = k.t.palette;
         if (idx != shownManeuver) {
-            shownManeuver = idx; maneuver.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            shownManeuver = idx; top.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
             View content = maneuverIcon; content.setScaleX(0.6f); content.setScaleY(0.6f); content.setRotation(-12);
             content.animate().scaleX(1).scaleY(1).rotation(0).setDuration(520).setInterpolator(new android.view.animation.OvershootInterpolator(2.4f)).start();
             maneuverStreet.setAlpha(0); maneuverStreet.setTranslationY(k.dp(8)); maneuverStreet.animate().alpha(1).translationY(0).setDuration(380).setInterpolator(Gabi.EASE_OUT).start();
@@ -187,11 +192,10 @@ final class RideScreen {
         maneuverStreet.setText(card.street);
         JSONObject next = card.next;
         if (next != null) { icon(thenIcon, Maneuvers.icon(next.optInt("type", 8)), p.ink, 2.2f); thenText.setText(TurnCard.thenLabel(next, s.destination)); }
-        Gabi.show(thenChip, next != null, -k.dp(6));
+        showThen(next != null);
         etaMin.setText(card.arriving ? "You’re here" : Gabi.minutes(s.seconds));
         if (!endArmed) endBtn.setText(card.arriving ? "Finish" : "End");
         etaMeta.setText(Gabi.distance(s.remaining) + " · " + Gabi.clock(s.seconds));
-        simBadge.setVisibility(s.simulation ? View.VISIBLE : View.GONE);
         paintBikeBadge();
     }
     /** Show the icon, keeping the one already there when nothing about it changed: this runs on every GPS fix. */

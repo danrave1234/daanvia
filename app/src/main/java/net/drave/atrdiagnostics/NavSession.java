@@ -95,7 +95,7 @@ public final class NavSession {
     /** The map's main-roads file (file:// or asset://), or null while the area's road tiles are being built. */
     public volatile String roadsUri;
     public double minLat,maxLat,minLon,maxLon;
-    public volatile String regionName="Offline region";public volatile double[] demoFrom={10.3157,123.8854},demoTo={10.2934,123.9019};public volatile String demoName="Sample route";
+    public volatile String regionName="Offline region";public volatile double[] demoFrom={10.3157,123.8854},demoTo={10.2934,123.9019};public volatile String demoName="Practice ride";
     public volatile double[] home;public double homeLat(){return home!=null?home[0]:ready?(minLat+maxLat)/2:lat;}public double homeLon(){return home!=null?home[1]:ready?(minLon+maxLon)/2:lon;}
     public float insetLeft,insetTop,insetRight,insetBottom,textScale=1;public String layout="Map focus";
     /** The bike display's cards and arrow, as fractions of its visible area (x, y, width, height), saved per bike so they can sit clear of that bike's own gauges. */
@@ -193,7 +193,7 @@ public final class NavSession {
         JSONObject region=new JSONObject(text(r,"region.json"));
         Places placeList=places(r);JSONArray parkingList=new JSONArray(text(r,"parking.json"));
         minLon=r.bounds[0];minLat=r.bounds[1];maxLon=r.bounds[2];maxLat=r.bounds[3];regionName=r.name;
-        JSONObject demo=region.optJSONObject("demo");if(demo!=null){JSONArray f=demo.getJSONArray("from"),t=demo.getJSONArray("to");demoFrom=new double[]{f.getDouble(0),f.getDouble(1)};demoTo=new double[]{t.getDouble(0),t.getDouble(1)};demoName=demo.optString("name",demoName);}JSONArray hc=region.optJSONArray("home");home=hc!=null?new double[]{hc.getDouble(0),hc.getDouble(1)}:null;
+        JSONObject demo=region.optJSONObject("demo");if(demo!=null){JSONArray f=demo.getJSONArray("from"),t=demo.getJSONArray("to");demoFrom=new double[]{f.getDouble(0),f.getDouble(1)};demoTo=new double[]{t.getDouble(0),t.getDouble(1)};demoName=demo.optString("name",demoName).replaceFirst("^Demo to ","");/* areas downloaded before 1.0.2 */}JSONArray hc=region.optJSONArray("home");home=hc!=null?new double[]{hc.getDouble(0),hc.getDouble(1)}:null;
         if(r.dir!=null&&RoadTiles.ready(r.dir)){roadsUri=Uri.fromFile(new File(new File(r.dir,RoadTiles.DIR),RoadTiles.MAJOR)).toString();roadTiles=new File(r.dir,RoadTiles.DIR);}else if(r.dir!=null){roadsUri=null;roadTiles=null;}else{roadsUri=uri(r,"roads.geojson");roadTiles=null;}roadsVersion++;if(!active)roadIndex=new RoadTiles.Index();/* mid-ride the old roads stay until the next area's are loaded (see followArea) */places=placeList;parking=parkingList;mergeSavedParking();
         shown=r;regionId=r.id;regionVersion++;context.getSharedPreferences("offline-region",0).edit().putString("shown",r.id).apply();
     }
@@ -368,7 +368,7 @@ public final class NavSession {
                 // A stop passed while this was calculating: the route still goes back to it, so calculate again.
                 if(!stops.equals(remainingStops())){again=true;return;}
                 tripStops=Collections.unmodifiableList(stops);passedStops=0;routeChoices=options;routeGates=counts;selectedRoute=0;lastFellBack=fellBack;lastPrivate=usedPrivate;applyRoute(options.get(0),counts[0]);}
-            message((simulation?"SIMULATION · ":"Offline route ready · ")+destination);
+            message((simulation?"Practice route ready · ":"Offline route ready · ")+destination);
         // A failed reroute keeps the old route, so guidance goes on and the next reroute is tried 12 s later.
         }catch(Throwable e){android.util.Log.w("Daanvia","No offline route",e);boolean riding;synchronized(this){if(token!=requestId)return;riding=active&&shape.size()>1;if(!riding){shape=Collections.emptyList();routeChoices=Collections.emptyList();}}message(riding?"Couldn't find a new route here · keeping the last one":"No offline route: "+e.getMessage());}finally{synchronized(this){if(token==requestId)routing=false;}if(again)route();signal();}});
     }
@@ -649,7 +649,7 @@ public final class NavSession {
             // road the end can sit in the far carriageway, 40 m away, where "35 m left" never came and no reroute is asked for.
             boolean atEnd=progress>=route.size()-2&&best<Math.max(45,acc)&&(GeoMath.distance(a,b,end[0],end[1])<Math.max(50,acc)||GeoMath.distance(a,b,destLat,destLon)<60);
             if(arrived||atEnd||rem<35&&(GeoMath.distance(a,b,destLat,destLon)<45||GeoMath.distance(a,b,end[0],end[1])<30)){instruction="Destination nearby";
-                if(!arrived){arrived=true;context.getSharedPreferences("ui",0).edit().remove("ride").apply();message((demo?"SIMULATION · ":"")+"Destination nearby");}}
+                if(!arrived){arrived=true;context.getSharedPreferences("ui",0).edit().remove("ride").apply();message((demo?"Practice ride · ":"")+"Destination nearby");}}
             // Off the road (a pump, a car park): the first thing to do is get onto the route, so that is the turn shown, said
             // and sent to the bike, worked out from where the rider is ("Turn left onto D.M. Cortes Avenue"), with the
             // route's next turn after it. The router's own start ("Drive southwest") never says which way to turn out.
@@ -685,12 +685,12 @@ public final class NavSession {
      * video size it asks for, the frame rate it actually pulls, and its screen type. 0 / "" until a bike has connected.
      */
     public volatile int panelW,panelH,videoW,videoH,bikeFps;public volatile String screenType="";
-    /** The bike display shows only the turn and trip cards, no moving map (Settings › Bike display), to save battery. */
+    /** The bike display shows only the turn and trip cards, no moving map (Settings › Display), to save battery. */
     public boolean directionsOnly(){refreshPrefs();return directionsOnlyPref;}
     /** The panel's width÷height when it differs from the video's and correcting it is on; 0 to draw the video as it is. */
     public float panelAspect(){refreshPrefs();return panelW>0&&panelH>0&&matchShapePref?(float)panelW/panelH:0;}
     // Both are asked for on every frame drawn for the bike display: read from the settings at most twice a second.
-    /** The bike display shows the rider's own picture instead of the map (Settings › Bike display). */
+    /** The bike display shows the rider's own picture instead of the map (Settings › Display). */
     public boolean wallpaperMode(){refreshPrefs();return wallpaperPref;}
     private volatile long prefsAt=-1000;private volatile boolean directionsOnlyPref,wallpaperPref,matchShapePref=true;
     private void refreshPrefs(){long now=SystemClock.elapsedRealtime();if(now-prefsAt<500)return;prefsAt=now;android.content.SharedPreferences p=context.getSharedPreferences("ui",0);directionsOnlyPref=p.getBoolean("directionsonly",false);wallpaperPref=p.getBoolean("wallpaper",false);matchShapePref=p.getBoolean("matchshape",true);}
