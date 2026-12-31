@@ -77,7 +77,7 @@ declared.
 | Diagnostics (App info and performance) | Yes | No | Yes | Analytics | The connection and ride log, every few minutes; Settings › Help can turn it off; kept 30 days. Also the QR scanner's own diagnostics (below) |
 | Device or other IDs | Yes | No | Yes | Analytics | A random id made for this install, sent with the log. Also the QR scanner's own per-install id (below) |
 
-Crash logs were missing from this table until 2026-12-31; tick them on the form before sending the app for review.
+Crash logs were added to the form on 2026-12-31.
 
 - Data is encrypted in transit: **Yes** (HTTPS only; the app refuses plain HTTP).
 - Accounts: "My app does not allow users to create an account", and no outside logins.
@@ -178,7 +178,9 @@ Closed track "Closed testing - Alpha", set up 2026-12-21 and saved (it waits in 
   </en-US>
   ```
 
-Release 1.0.2 (88), built 2026-12-31, replaces 1.0.1 on both tracks. Release notes:
+Release 1.0.2 (88), built 2026-12-31. Saved on the closed track the same day in place of 1.0.1, with the corrected
+description and Data safety form: 15 changes wait in Publishing overview, not sent for review. Internal testing still
+has 1.0.1. The listing's AI question is answered "Don't label assets" (the owner's decision). Release notes:
 
   ```
   <en-US>
