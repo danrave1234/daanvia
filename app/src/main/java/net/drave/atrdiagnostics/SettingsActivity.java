@@ -22,7 +22,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     private NavSession s; private Gabi.Themer theme; private Gabi.Kit k; private DashboardLink link;
     /** The update row and the map list are rebuilt often (twice a second during a download): their rows get themes of their own, cleared each time. */
     private Gabi.Themer updateTheme, mapsTheme; private Gabi.Kit uk, mk;
-    private TftPreview preview; private TextView modelText, statusText, primary, liveChip, fitNote, licenseText; private LinearLayout permissionBanner, fitControls, scanRow; private View progress; private ValueAnimator progressAnim;
+    private TftPreview preview; private TextView modelText, statusText, primary, liveChip, fitNote, licenseText; private LinearLayout permissionBanner, fitControls, bikeHead, scanRow, scanHint, tftCard; private View progress; private ValueAnimator progressAnim;
     private LinearLayout updateBox; private final AppUpdate.Listener updateListener = st -> paintUpdate();
     private TextView storageText;
     private LinearLayout mapList; private AreaStore.Catalog catalog; private String confirmRemove;
@@ -47,7 +47,9 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         // ---- connection
         LinearLayout bike = GabiPage.card(k);
         bike.addView(k.label("Bike"));
-        LinearLayout head = k.row(12);
+        bike.addView(switchRow("Use a bike display", "Off, Daanvia is navigation on your phone only. It doesn't look for a bike, and the bike buttons and display settings are hidden. Your saved bike is kept for when you turn this on again.",
+            BikeUse.on(this), this::useBike));
+        LinearLayout head = bikeHead = k.row(12);
         FrameLayout bub = new FrameLayout(this); k.fill(bub, 14, ACCENT_SOFT); bub.addView(k.icon(IconDrawable.BIKE, 22, ACCENT), new FrameLayout.LayoutParams(k.dp(22), k.dp(22), Gravity.CENTER));
         head.addView(bub, new LinearLayout.LayoutParams(k.dp(46), k.dp(46)));
         LinearLayout names = k.column(3); modelText = k.single(k.text("", 17, 750, INK)); statusText = k.text("", 13, 500, MUTED); names.addView(modelText); names.addView(statusText);
@@ -63,7 +65,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         scanRow.addView(k.ghost("Scan again", this::scanCamera), new LinearLayout.LayoutParams(0, -2, 1));
         scanRow.addView(k.ghost("Use a photo", this::scanPhoto), new LinearLayout.LayoutParams(0, -2, 1));
         bike.addView(scanRow);
-        LinearLayout scanHint = k.row(4); scanHint.addView(k.text("Scanning the QR: park first, close Carbit Ride, keep Wi-Fi on", 12.5f, 500, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
+        scanHint = k.row(4); scanHint.addView(k.text("Scanning the QR: park first, close Carbit Ride, keep Wi-Fi on", 12.5f, 500, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
         scanHint.addView(k.info("Park first. Close Carbit Ride and keep the QR screen open on the bike display. Wi-Fi on, hotspot off.")); bike.addView(scanHint);
         // Everything Daanvia needs from Android, on one screen (SetupActivity).
         setupRow = k.listRow(IconDrawable.CHECK, "Get ready to ride", "", null, () -> startActivity(new Intent(this, SetupActivity.class)));
@@ -90,7 +92,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         c.addView(bike);
 
         // ---- TFT preview and fit
-        LinearLayout tft = GabiPage.card(k);
+        LinearLayout tft = tftCard = GabiPage.card(k);
         LinearLayout tftHead = k.row(4); tftHead.addView(k.label("Bike display"), new LinearLayout.LayoutParams(0, -2, 1));
         tftHead.addView(k.info("This is what Daanvia sends to your bike’s screen. When you’re not riding it shows a sample ride, with a sample notification, so you can see every part. During a ride it shows the real thing. It’s drawn here on the phone, so colors may look a little different on the bike."));
         tft.addView(tftHead);
@@ -159,7 +161,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         // ---- testing
         LinearLayout test = GabiPage.card(k); test.setPadding(k.dp(16), k.dp(12), k.dp(16), k.dp(6));
         test.addView(k.label("Help"));
-        test.addView(k.listRow(IconDrawable.PLAY, "Demo ride", "A sample route on the phone and bike display", null,
+        test.addView(k.listRow(IconDrawable.PLAY, "Demo ride", "A sample route, on the bike display too if it's connected", null,
             () -> { startActivity(new Intent(this, HomeActivity.class).putExtra("demo", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }));
         test.addView(k.listRow(IconDrawable.TOOLS, "Support and test tools", "Connection test, test pattern, mirror test, logs", null, () -> startActivity(new Intent(this, SupportActivity.class))));
         TextView logState = k.text(LogUpload.status(this), 12.5f, 600, INK_SOFT);
@@ -191,6 +193,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         paint();
     }
 
+    private void useBike(boolean on) { BikeUse.set(this, on); if (!on) permissionBanner.setVisibility(View.GONE); paint(); }
     /** NavSession reads these settings at most twice a second, so the preview draws again once it has the new value. */
     private void repaintPreview() { preview.postDelayed(preview::invalidate, 600); }
     private LinearLayout appsRow;
@@ -257,7 +260,8 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     private void paint() {
         paintScreen(); paintSetup(); paintApps();
         if (link == null) return;
-        boolean ready = link.profileReady(), live = StreamService.navigationActive, busy = link.searching();
+        boolean ready = link.profileReady(), live = StreamService.navigationActive, busy = link.searching(), use = BikeUse.on(this);
+        for (View v : new View[]{bikeHead, primary, scanHint, tftCard}) v.setVisibility(use ? View.VISIBLE : View.GONE);
         modelText.setText(ready ? bikeName() : "No bike saved yet");
         statusText.setText(live ? "Connected. Daanvia is on the bike display" : link.status());
         previewNote.setVisibility(s.active ? View.GONE : View.VISIBLE);
@@ -267,7 +271,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         if (busy) { if (!progressAnim.isStarted()) progressAnim.start(); } else progressAnim.cancel();
         // The same words as the ride screen's Connect bike button.
         primary.setText(busy ? "Stop searching" : live ? "Back to the map" : ready ? "Connect bike" : "Scan your bike's QR");
-        scanRow.setVisibility(ready && !busy ? View.VISIBLE : View.GONE);
+        scanRow.setVisibility(use && ready && !busy ? View.VISIBLE : View.GONE);
         adjust.setVisibility(fitting ? View.GONE : View.VISIBLE);
         fitNote.setVisibility(!fitting && s.active ? View.VISIBLE : View.GONE);
         adjust.setAlpha(s.active ? 0.45f : 1f);

@@ -263,7 +263,7 @@ final class RideScreen {
     // ---------------------------------------------------------------- bike mode
     // While the bike display shows the directions, the phone can rest: a plain dark screen with the next turn, the
     // phone map hidden so it stops drawing, the screen dimmed and allowed to sleep. Tap to bring the map back.
-    private FrameLayout bikeView; private ImageView bikeIcon; private TextView bikeDist, bikeStreet, bikeEta, bikeEnd; private boolean bikeMode; private float savedBrightness = -1;
+    private FrameLayout bikeView; private ImageView bikeIcon; private TextView bikeHead, bikeDist, bikeStreet, bikeEta, bikeEnd; private boolean bikeMode; private float savedBrightness = -1;
     private final Runnable autoBikeMode = this::autoBikeMode;
     private void autoBikeMode() { if (host.riding() && s.active && StreamService.navigationActive && a.getSharedPreferences("ui", 0).getBoolean("bikemode", true)) enterBikeMode(); }
     /** Fall asleep 15 s after the last touch, once the bike display is live. */
@@ -275,7 +275,7 @@ final class RideScreen {
         // Always light text on black, whatever the map theme: this screen is meant to be dark.
         bikeView = new FrameLayout(a); bikeView.setBackgroundColor(0xFF000000); bikeView.setVisibility(View.GONE); bikeView.setElevation(nk.dp(60));
         LinearLayout col = nk.column(8); col.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView head = nk.text("Directions are on your bike display", 14, 650, MUTED); head.setTextColor(0xFF8494A4); head.setGravity(Gravity.CENTER); col.addView(head);
+        bikeHead = nk.text("", 14, 650, MUTED); bikeHead.setTextColor(0xFF8494A4); bikeHead.setGravity(Gravity.CENTER); col.addView(bikeHead);
         FrameLayout tile = new FrameLayout(a); tile.setBackground(Gabi.round(0xFFFFB020, nk.dp(26)));
         bikeIcon = nk.icon(IconDrawable.STRAIGHT, 56, ON_ACCENT); tile.addView(bikeIcon, new FrameLayout.LayoutParams(nk.dp(56), nk.dp(56), Gravity.CENTER));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(nk.dp(96), nk.dp(96)); tp.topMargin = nk.dp(10); col.addView(tile, tp);
@@ -312,7 +312,13 @@ final class RideScreen {
         Window w = a.getWindow(); WindowManager.LayoutParams lp = w.getAttributes(); lp.screenBrightness = savedBrightness; w.setAttributes(lp);
         if (host.riding() && s.active) { w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); host.puckStale(); startFrames(); armBikeMode(); }
     }
+    /** The resting screen's heading: never says the bike has the directions when it doesn't. */
+    static String restTitle(boolean onBike, boolean usesBike) {
+        return onBike ? "Directions are on your bike display" : usesBike ? "Bike display not connected" : "Next turn";
+    }
     private void paintBikeMode() {
+        String title = restTitle(StreamService.navigationActive, BikeUse.ready(a));
+        if (!title.contentEquals(bikeHead.getText())) bikeHead.setText(title);
         int onAccent = k.t.palette.onAccent;
         TurnCard card = TurnCard.of(s.maneuvers, s.maneuver, s.instruction, s.destination);
         icon(bikeIcon, card.icon, onAccent, 2.6f);

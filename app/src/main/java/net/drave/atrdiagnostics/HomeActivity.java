@@ -427,12 +427,13 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         list.setBackground(Gabi.round(theme.palette.night ? 0xFF151E28 : 0xFFFFFFFF, k.dp(22), theme.palette.stroke, k.dp(1)));
         android.widget.PopupWindow pop = new android.widget.PopupWindow(list, k.dp(300), -2, true);
         pop.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0)); pop.setOutsideTouchable(true); pop.setElevation(k.dp(12));
-        list.addView(k.listRow(IconDrawable.MOON, "Rest phone screen", "Dims the phone; the bike keeps going", null, () -> { pop.dismiss(); ride.enterBikeMode(); }));
-        if (link != null && link.profileReady())
+        list.addView(k.listRow(IconDrawable.MOON, "Rest phone screen", StreamService.navigationActive ? "Dims the phone; the bike keeps going" : "A dim, dark screen with just the next turn", null, () -> { pop.dismiss(); ride.enterBikeMode(); }));
+        if (link != null && link.profileReady() && BikeUse.on(this))
             list.addView(k.listRow(IconDrawable.MIRROR, StreamService.mirroring ? "Stop mirroring" : "Mirror phone to bike", StreamService.mirroring ? "Back to Daanvia on the bike" : "Show any app on the bike", null, () -> { pop.dismiss(); toggleMirror(); }));
         // The search bar and its gear are hidden during a ride, and the bike buttons connect: this is the way to Settings
         // mid-ride, opened at the bike display (its live preview, Directions only, notifications).
-        list.addView(k.listRow(IconDrawable.GEAR, "Settings", "Bike display, notifications and more", null, () -> { pop.dismiss(); openSettings("display"); }));
+        boolean bike = BikeUse.on(this);
+        list.addView(k.listRow(IconDrawable.GEAR, "Settings", bike ? "Bike display, notifications and more" : "Map theme, GPS and downloaded maps", null, () -> { pop.dismiss(); openSettings(bike ? "display" : null); }));
         int[] at = new int[2]; fabMore.getLocationInWindow(at);
         pop.showAtLocation(root, Gravity.TOP | Gravity.END, root.getWidth() - at[0] - fabMore.getWidth(), 0);
         // Measured once shown: lift it so its bottom sits just above the button.
@@ -446,11 +447,14 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (!link.searching()) link.sendNavigation();
         notice("Looking for your bike…"); paintConnect();
     }
-    /** "Connect bike" during a ride while the bike display isn't on; "Connecting…" while Daanvia is looking for it. */
+    /**
+     * "Connect bike" during a ride while the bike display isn't on; "Connecting…" while Daanvia is looking for it. Not
+     * without a saved bike: a rider on the phone alone has nothing to connect, and a ride is no time to set one up.
+     */
     private void paintConnect() {
         if (fabConnect == null) return;
-        boolean show = mode == Mode.RIDE && !StreamService.navigationActive && !StreamService.mirroring;
-        String label = link == null || !link.profileReady() ? "Set up bike" : link.searching() ? "Connecting…" : "Connect bike";
+        boolean show = mode == Mode.RIDE && !StreamService.navigationActive && !StreamService.mirroring && link != null && link.profileReady() && BikeUse.on(this);
+        String label = link != null && link.searching() ? "Connecting…" : "Connect bike";
         if (!label.contentEquals(fabConnectText.getText())) { fabConnectText.setText(label); fabConnect.setContentDescription(label); }
         if (show != (fabConnect.getVisibility() == View.VISIBLE)) Gabi.show(fabConnect, show, k.dp(10));
     }
@@ -479,7 +483,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     /** The mirror button: once a bike is set up, on the map and during rides; orange while the phone's screen is on the bike. */
     private void paintMirror() {
         if (fabMirror == null) return;
-        Gabi.show(fabMirror, link != null && link.profileReady() && mode == Mode.EXPLORE, k.dp(10));  // during a ride it's in the More menu
+        Gabi.show(fabMirror, link != null && link.profileReady() && BikeUse.on(this) && mode == Mode.EXPLORE, k.dp(10));  // during a ride it's in the More menu
         int tint = StreamService.mirroring ? theme.palette.accent : theme.palette.ink;
         if (tint != mirrorTint) { mirrorTint = tint; ((ImageView)fabMirror.getChildAt(0)).setImageDrawable(new IconDrawable(IconDrawable.MIRROR, tint)); }
     }
@@ -1285,6 +1289,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         else if (!s.ready) dotChip(regionChip, "Getting the map ready…", MUTED);
         else dotChip(regionChip, s.regionName, OK);
         String model = savedModel();
+        bikeChip.setVisibility(BikeUse.on(this) || StreamService.navigationActive || StreamService.mirroring ? View.VISIBLE : View.GONE);
         if (StreamService.mirroring) dotChip(bikeChip, "Your screen is on the bike", OK);
         else if (StreamService.navigationActive) dotChip(bikeChip, "Bike display live", OK);
         // No "Looking for…" state and no raw model code (e.g. 37501): the chip stays quiet until the display is live.
@@ -1445,7 +1450,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (code == DashboardLink.PERMISSIONS) link.onPermissionsResult();
     }
     private void notificationsNotice() {
-        notice("Allow notifications so Reconnect and Exit show on your lock screen during rides", "Settings",
+        notice("Allow notifications so your next turn shows on the lock screen during rides", "Settings",
             () -> { try { startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())); } catch (Exception ignored) {} }, 12000);
     }
     private void openSettings() { openSettings(null); }
@@ -1481,7 +1486,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private final Runnable retryConnect = () -> { autoConnect(); lookAgain(); };
     /** Keep trying to reach the saved dashboard while the app is open and the display is not live. */
     private void autoConnect() {
-        if (!started || link == null || !link.profileReady() || StreamService.navigationActive || link.searching()) return;
+        if (!started || link == null || !link.profileReady() || !BikeUse.on(this) || StreamService.navigationActive || link.searching()) return;
         if (!link.hasPermissions()) { if (askedLinkPermissions) return; askedLinkPermissions = true; link.askPermissions(); refresh(); return; }
         if (!link.wifiOn()) { if (!wifiNoticed) { wifiNoticed = true; notice("Turn on Wi-Fi so Daanvia can connect to your bike"); } return; }
         wifiNoticed = false; link.autoNavigation(); refresh();
@@ -1501,7 +1506,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private int lookStep; private long stoppedAt;
     private void lookAgain() {
         ui.removeCallbacks(retryConnect);
-        if (!started || link == null) return;
+        if (!started || link == null || !BikeUse.on(this)) return;
         long wait;
         if (StreamService.navigationActive) { lookStep = 0; wait = 30_000; }   // live: check now and then that it still is
         else if (link.searching()) wait = 5_000;                               // a search is running: wait for it to end

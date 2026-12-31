@@ -78,7 +78,7 @@ public final class DashboardLink {
     /** Try again after an unexpected drop, while auto-connect is on: a new search whenever the last one has ended, for five minutes. */
     private final Runnable reconnect = this::reconnectNow;
     private void reconnectNow() {
-        if (StreamService.navigationActive || stoppedByUser || !profileReady || !hasPermissions()) return;
+        if (StreamService.navigationActive || stoppedByUser || !profileReady || !BikeUse.on(context) || !hasPermissions()) return;
         // Five minutes without the bike: give up, and say so (during a ride NavService keeps looking, see bikeSearch).
         if (SystemClock.elapsedRealtime() > reconnectUntil) { if (!NavSession.get(context).active) { label("Bike display not found • tap Connect"); ui.onChanged(); } return; }
         if (!running) { log("Reconnecting to the bike display."); autoNavigation(); }
@@ -253,7 +253,7 @@ public final class DashboardLink {
     /** The phone's Wi-Fi is on (the bike display connects over it). */
     public boolean wifiOn() { return wifi != null && wifi.isWifiEnabled(); }
     public void autoNavigation() {
-        if (!profileReady || stoppedByUser || wifi == null || !wifi.isWifiEnabled() || !hasPermissions()) return;
+        if (!profileReady || stoppedByUser || !BikeUse.on(context) || wifi == null || !wifi.isWifiEnabled() || !hasPermissions()) return;
         quiet = true; pendingStream = MODE_NAVIGATION; start(true);
     }
     private boolean quiet;

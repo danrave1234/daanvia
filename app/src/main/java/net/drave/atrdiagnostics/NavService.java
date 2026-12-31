@@ -41,9 +41,10 @@ public final class NavService extends Service {
     private Notification build(boolean demo,String text,String sub){
         PendingIntent open=PendingIntent.getActivity(this,20,new Intent(this,HomeActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent commands=PendingIntent.getActivity(this,24,new Intent(this,VoiceCommandsActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,NotifyChannels.RIDE).setSmallIcon(R.drawable.ic_stat_daanvia).setContentTitle(demo?"Daanvia · demo ride":"Daanvia directions").setContentText(text).setSubText(sub).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
-            // Work from the lock screen: Reconnect bike and Exit run in the background; Commands opens over the lock screen.
-            .addAction(new Notification.Action.Builder(null,"Reconnect bike",RideActions.intent(this,RideActions.RECONNECT,25)).build()).addAction(new Notification.Action.Builder(null,"Commands",commands).build()).addAction(new Notification.Action.Builder(null,"Exit",RideActions.intent(this,RideActions.EXIT,26)).build()).build();
+        Notification.Builder b=new Notification.Builder(this,NotifyChannels.RIDE).setSmallIcon(R.drawable.ic_stat_daanvia).setContentTitle(demo?"Daanvia · demo ride":"Daanvia directions").setContentText(text).setSubText(sub).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC);
+        // Work from the lock screen: Reconnect bike (only with a bike to reconnect to) and Exit run in the background; Commands opens over the lock screen.
+        if(BikeUse.ready(this))b.addAction(new Notification.Action.Builder(null,"Reconnect bike",RideActions.intent(this,RideActions.RECONNECT,25)).build());
+        return b.addAction(new Notification.Action.Builder(null,"Commands",commands).build()).addAction(new Notification.Action.Builder(null,"Exit",RideActions.intent(this,RideActions.EXIT,26)).build()).build();
     }
     /** The notification's default line. */
     private String back(){return "Tap to return to directions";}
@@ -116,9 +117,9 @@ public final class NavService extends Service {
      * still sees where to go, and the bike display's state under it while the bike isn't showing the directions.
      */
     private void refresh(){if(s==null||!s.active)return;
-        String turn=turnLine(s.active,s.arrived,s.instruction,s.distanceToTurn);boolean onBike=StreamService.navigationActive;
-        String main=turn!=null?turn:onBike||bikeStatus==null?back():bikeStatus,sub=turn!=null&&!onBike?bikeStatus:null;
-        String key=main+"\n"+sub;if(key.equals(shownStatus))return;shownStatus=key;
+        String turn=turnLine(s.active,s.arrived,s.instruction,s.distanceToTurn);boolean onBike=StreamService.navigationActive,ready=BikeUse.ready(this);String bike=ready?bikeStatus:null;
+        String main=turn!=null?turn:onBike||bike==null?back():bike,sub=turn!=null&&!onBike?bike:null;
+        String key=main+"\n"+sub+"\n"+ready;if(key.equals(shownStatus))return;shownStatus=key;
         try{getSystemService(NotificationManager.class).notify(22,build(demoRide,main,sub));}catch(Exception ignored){}}
     /** "In 40 m · Turn left onto Don Jose Avila Street", or null before the route's first turn is known. */
     static String turnLine(boolean active,boolean arrived,String instruction,double toTurn){
