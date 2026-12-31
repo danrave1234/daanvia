@@ -194,10 +194,11 @@ def switch(dist, repo, check=3):
     if repo.read(HOME, NEXT) != raw: raise SystemExit(NEXT + ' did not upload intact; nothing switched')
     if POINTER in have: repo.delete(HOME, POINTER)
     repo.rename(HOME, NEXT, POINTER)
-    for wait in (0, 2, 4, 8, 15, 30):  # GitHub serves a renamed file under its new name after a few seconds
+    if NEXT in repo.assets(HOME) or repo.assets(HOME).get(POINTER) != len(raw): raise SystemExit(POINTER + ' is not the new index: check the maps release now')
+    for wait in (0, 2, 4, 8, 15):  # GitHub's download address goes on giving out the old file for a few minutes
         time.sleep(wait)
         if repo.read(HOME, POINTER) == raw: break
-    else: raise SystemExit(POINTER + ' does not read back as the new generation: check the maps release now')
+    else: print('The release holds the new index, but GitHub still hands out the old one. That passes in a few minutes; until then phones keep the old maps, which stay up.')
     print('live: %s' % index['generation'])
 
 

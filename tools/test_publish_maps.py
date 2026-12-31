@@ -2,7 +2,7 @@
 
 usage: python tools/test_publish_maps.py
 """
-import contextlib, hashlib, io, json, pathlib, sys, tempfile, unittest
+import contextlib, hashlib, io, json, pathlib, sys, tempfile, unittest, unittest.mock
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import publish_maps as pm
 
@@ -84,6 +84,15 @@ class PublishTest(unittest.TestCase):
         (self.root / 'repo' / 'maps-g20261101T000000Z' / json.loads((g1 / 'areas-index.json').read_text())['cells'][0]['file']).unlink()
         with self.assertRaises(SystemExit): quiet(pm.switch, g1, self.repo)
         self.assertIsNone(self.repo.read('maps', 'areas-current.json'))
+
+    def test_a_slow_download_address_is_not_a_failed_switch(self):
+        for g in ('g20261101T000000Z', 'g20261108T000000Z'):
+            d = build(self.root, g, {'cell_a': g}); quiet(pm.upload, d, self.repo)
+            if g.startswith('g20261101'): quiet(pm.switch, d, self.repo)
+        real = self.repo.read; before = real('maps', 'areas-current.json')
+        self.repo.read = lambda tag, name: before if name == pm.POINTER else real(tag, name)  # as GitHub did on 31 December 2026
+        with unittest.mock.patch.object(pm.time, 'sleep'), contextlib.redirect_stdout(io.StringIO()) as said: pm.switch(d, self.repo)
+        self.repo.read = real; self.assertIn('still hands out the old one', said.getvalue()); self.assertEqual('g20261108T000000Z', self.live()['generation'])
 
     def test_a_generation_must_fit_one_release(self):
         g1 = build(self.root, 'g20261101T000000Z', {'cell_%d' % i: str(i) for i in range(1000)})
