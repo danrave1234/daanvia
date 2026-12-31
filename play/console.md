@@ -152,9 +152,15 @@ the rider is sent to Android's Notification access screen; the app shows one.
 1. **Internal testing** (free even for a paid app): upload the first bundle, install it from Play on your own phone,
    and check the update, the bike display and notification cards.
 2. **Closed testing** (testers must buy a paid app here): 15 or more riders for 14 days, then apply for production.
-   Give testers promo codes (Monetize with Play › Promo codes, up to 500 a quarter; the owner accepts the terms first) so they don't pay; try one code with one
-   tester first, since it isn't documented whether codes work inside a closed test. If they don't, testers buy for
-   ₱99 and you refund them from Order management.
+   Give testers promo codes so they don't pay. The promotion "Closed test riders, early 2027" (Monetize with Play ›
+   Promo codes, created 2027-01-01) has 30 one-time codes, usable from 2027-01-01 8:00 AM to 2027-03-31 11:00 PM
+   Philippine time (the Console shows GMT). The number can't be changed later; make another promotion for more, up to
+   500 codes a quarter. "Download codes" on its page gives the list. Never put the codes in this public repo.
+   Google's community guide recommends codes for this, but Google's help pages don't confirm it for closed tests, so
+   try one code with one tester first. If it fails: a sale at ₱0 (Play limits how long), or testers buy for ₱99 and
+   you refund them from Order management.
+   Testers should keep the app installed and use it often: the same guide says Google can ask for more testing when
+   they don't.
    Someone opted in to the internal test can't get the closed test: they leave the internal one first, then join the
    closed one. So internal testers don't count toward the 12.
 3. **Production.**
