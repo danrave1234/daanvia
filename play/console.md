@@ -155,6 +155,8 @@ the rider is sent to Android's Notification access screen; the app shows one.
    Give testers promo codes (Monetize with Play › Promo codes, up to 500 a quarter; the owner accepts the terms first) so they don't pay; try one code with one
    tester first, since it isn't documented whether codes work inside a closed test. If they don't, testers buy for
    ₱99 and you refund them from Order management.
+   Someone opted in to the internal test can't get the closed test: they leave the internal one first, then join the
+   closed one. So internal testers don't count toward the 12.
 3. **Production.**
 
 Closed track "Closed testing - Alpha", set up 2026-12-21 and saved (it waits in Publishing overview):
@@ -179,7 +181,8 @@ Closed track "Closed testing - Alpha", set up 2026-12-21 and saved (it waits in 
   ```
 
 Release 1.0.2 (88), built 2026-12-31. Saved on the closed track the same day in place of 1.0.1, with the corrected
-description and Data safety form, and submitted for review that day (15 changes). Internal testing still has 1.0.1. The listing's AI question is answered "Don't label assets" (the owner's decision). Release notes:
+description and Data safety form, submitted for review that day (15 changes) and
+approved the same evening: the closed test is live. 1.0.2 went to internal testing that day too. The listing's AI question is answered "Don't label assets" (the owner's decision). Release notes:
 
   ```
   <en-US>
