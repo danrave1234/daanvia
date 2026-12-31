@@ -79,7 +79,8 @@ export default function Privacy() {
           </li>
           <li>
             <strong>Maps and road closures.</strong> Map downloads and Daanvia’s own list of closed roads and roadworks come from Daanvia’s
-            pages on GitHub. The app only downloads them; it doesn’t say where you are. App updates come from Google Play.
+            pages on GitHub. Areas you downloaded are updated from there by themselves on Wi-Fi, also while the app is closed. The app
+            only downloads; it doesn’t say where you are. App updates come from Google Play.
           </li>
           <li>
             <strong>Google Maps</strong>, only if you tap the option to search there: your search opens in Google Maps. If a Google Maps

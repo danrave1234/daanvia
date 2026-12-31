@@ -32,7 +32,7 @@ public final class RideNotifications extends NotificationListenerService {
         if (on) try { requestRebind(new ComponentName(c, RideNotifications.class)); } catch (Exception ignored) {}
     }
     /** Switched off in Daanvia but access still granted: let go, so Android doesn't keep Daanvia running for nothing. */
-    @Override public void onListenerConnected() { if (!enabled(this)) try { requestUnbind(); } catch (Exception ignored) {} }
+    @Override public void onListenerConnected() { MapUpdates.daily(this); if (!enabled(this)) try { requestUnbind(); } catch (Exception ignored) {} }
     /**
      * Says what Notification access is used for, then opens Android's screen for it: Google Play asks for an explanation
      * in the app before a rider is sent to grant access to their notifications.

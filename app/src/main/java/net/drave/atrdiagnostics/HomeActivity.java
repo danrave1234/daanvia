@@ -193,7 +193,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         super.onStart(); if (!mapHidden) mapView.onStart(); started = true; StreamService.appOnScreen = true;
         androidx.core.content.ContextCompat.registerReceiver(this, changes, new IntentFilter(NavSession.EVENT), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         String qr = savedQr(); if (!qr.equals(linkedQr)) { linkedQr = qr; if (!qr.isEmpty()) link.acceptQr(qr); }
-        AreaStore.listen(areas); AppUpdate.listen(updates); AppUpdate.check(this, true);
+        AreaStore.listen(areas); AreaStore.hold(this, mode == Mode.SELECT); AppUpdate.listen(updates); AppUpdate.check(this, true);
         net.execute(() -> Closures.refresh(this));
         // The first time something Daanvia needs is missing, the checklist opens and asks for it all on one screen; the
         // questions below then wait for the next start, so nothing pops up on top of it.
@@ -226,7 +226,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (hidden) { if (resumed) mapView.onPause(); if (started) mapView.onStop(); }
         else { if (started) mapView.onStart(); if (resumed) mapView.onResume(); }
     }
-    protected void onStop() { ride.stop(); here.stop(); AppUpdate.unlisten(updates); AreaStore.unlisten(areas); started = false; StreamService.appOnScreen = false; stoppedAt = SystemClock.elapsedRealtime(); ui.removeCallbacks(retryConnect); if (!s.active) link.pauseSearch(); /* mid-ride the search for the bike goes on; NavService keeps retrying */ try { unregisterReceiver(changes); } catch (Exception ignored) {} if (!mapHidden) mapView.onStop(); super.onStop(); }
+    protected void onStop() { ride.stop(); here.stop(); AppUpdate.unlisten(updates); AreaStore.unlisten(areas); AreaStore.hold(this, false); started = false; StreamService.appOnScreen = false; stoppedAt = SystemClock.elapsedRealtime(); ui.removeCallbacks(retryConnect); if (!s.active) link.pauseSearch(); /* mid-ride the search for the bike goes on; NavService keeps retrying */ try { unregisterReceiver(changes); } catch (Exception ignored) {} if (!mapHidden) mapView.onStop(); super.onStop(); }
     /** This launch only opened the move screen: nothing was set up, so there is nothing to tear down. */
     private boolean moving, offerUninstallOld;
     private final BroadcastReceiver closeScreens = new BroadcastReceiver() { public void onReceive(Context c, Intent i) { finishAndRemoveTask(); } };
@@ -547,10 +547,11 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     /** Download progress: on the frame sheet while choosing, on the area chip otherwise. */
     private void onArea(AreaStore.State st) {
         if (mode == Mode.SELECT) { picker.onArea(st); return; }
-        if (st.running) dotChip(regionChip, "Downloading · " + st.percent() + "%", ACCENT);
+        if (st.running) downloadChip(st);
         else if (st.finished) { if (AreaStore.announce(st)) notice(st.name + " is ready to use offline"); refresh(); }
-        else if (st.error != null) { notice(st.error); refresh(); }
+        else if (st.error != null) { if (!st.automatic) notice(st.error); refresh(); }
     }
+    private void downloadChip(AreaStore.State st) { dotChip(regionChip, (st.automatic ? "Updating map · " : "Downloading · ") + st.percent() + "%", ACCENT); }
     /** A newer Daanvia is on GitHub: offer it once per launch, never mid-ride. */
     private void onAppUpdate(AppUpdate.State st) {
         if (updateOffered || st.release == null || !st.available() || st.downloading || s.active || mode == Mode.SELECT) return;
@@ -1226,7 +1227,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void go(Mode next) {
         // Leaving the stop search without a stop: back to the trip, as it was.
         if (next == Mode.EXPLORE && pickStops != null) { List<TripStop> keep = pickStops; pickStops = null; search.hint("Search a place"); openPlanner(keep, false); }
-        Mode prev = mode; mode = next;
+        Mode prev = mode; mode = next; AreaStore.hold(this, next == Mode.SELECT);
         // A route on screen or a ride starting: the bike display is wanted now, so look for it at once.
         if ((next == Mode.ROUTE || next == Mode.RIDE) && prev != next) lookNow();
         boolean searching = next == Mode.SEARCH, riding = next == Mode.RIDE;
@@ -1286,7 +1287,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         syncBack();
         suggestOutside();
         AreaStore.State dl = AreaStore.state();
-        if (dl != null && dl.running) dotChip(regionChip, "Downloading · " + dl.percent() + "%", ACCENT);
+        if (dl != null && dl.running) downloadChip(dl);
         else if (s.noMap) dotChip(regionChip, "No map downloaded", MUTED);
         else if (!s.ready) dotChip(regionChip, "Getting the map ready…", MUTED);
         else dotChip(regionChip, s.regionName, OK);
@@ -1403,24 +1404,31 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (code == 75) { if (result == RESULT_OK && data != null) { link.mirror(data); notice("Putting your screen on the bike display…"); } else notice("Screen sharing cancelled"); }
     }
     /**
-     * When a newer map is published, offer to update the downloaded areas, so search, roads and parking stay current
-     * without a trip to Settings. Checked at most every 6 hours, never during a ride or a download.
+     * When a newer map is published, the downloaded areas update by themselves on Wi-Fi (MapUpdates), so search, roads
+     * and parking stay current. On mobile data, which may cost the rider, the update is offered with its size instead.
+     * Checked at most every 6 hours, never during a ride or a download.
      */
     private void checkMapUpdates() {
+        MapUpdates.daily(this);
         android.content.SharedPreferences p = getSharedPreferences("areas", 0);
         if (System.currentTimeMillis() - p.getLong("update_checked", 0) < 6 * 3600_000L) return;
         AreaStore.State st = AreaStore.state(); if (st != null && st.running) return;
         net.execute(() -> {
             AreaStore.Catalog cat; try { cat = AreaStore.fetch(this); } catch (Exception e) { return; }
             p.edit().putLong("update_checked", System.currentTimeMillis()).apply();
-            AreaStore.Area old = null; for (AreaStore.Area a : AreaStore.installed(this)) if (a.outdated(cat)) { old = a; break; }
-            AreaStore.Area area = old; if (area == null) return;
+            List<AreaStore.Area> old = AreaStore.installed(this); old.removeIf(a -> !a.outdated(cat)); if (old.isEmpty()) return;
+            List<AreaStore.Area> due = AreaStore.due(cat, old);
+            if (!due.isEmpty()) { MapUpdates.soon(this); if (!MapUpdates.metered(this)) return; }
+            long bytes = 0; for (AreaStore.Area a : due) bytes += AreaStore.bytes(cat, AreaStore.updateCells(cat, a));
+            String what = old.size() == 1 ? old.get(0).name : "your " + old.size() + " areas", size = due.isEmpty() ? "" : ", " + Math.max(1, Math.round(bytes / 1048576.0)) + " MB";
             ui.post(() -> {
                 if (isDestroyed() || s.active) return;
-                notice("New map data for " + area.name, "Update", () -> {
+                notice("New map data for " + what + size, "Update", () -> {
                     AreaStore.State now = AreaStore.state();
                     if (s.active || now != null && now.running) { notice("Finish the ride or download first"); return; }
-                    if (AreaStore.update(this, cat, area)) notice("Updating " + area.name + "…"); else notice("This area changed. Remove it in Settings › Maps and download it again.");
+                    if (due.isEmpty()) { notice("This area changed. Remove it in Settings › Maps and download it again."); return; }
+                    notice("Updating " + what + "…"); android.content.Context app = getApplicationContext();
+                    new Thread(() -> AreaStore.updateAll(app, cat, due, false, new java.util.concurrent.atomic.AtomicBoolean()), "daanvia-map-update").start();
                 }, 15000);
             });
         });

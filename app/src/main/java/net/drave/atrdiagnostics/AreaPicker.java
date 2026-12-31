@@ -205,8 +205,9 @@ final class AreaPicker {
     }
     /** Download progress on the frame's sheet, while choosing. */
     void onArea(AreaStore.State st) {
+        if (st.automatic && !st.running) { reselect.run(); return; }
         if (st.running) {
-            selTitle.setText("Downloading " + st.name); selKm.setText(st.progressLabel()); selSize.setText("Keep Daanvia open until it finishes."); selSize.setTextColor(k.t.palette.muted);
+            selTitle.setText((st.automatic ? "Updating " : "Downloading ") + st.name); selKm.setText(st.progressLabel()); selSize.setText("Keep Daanvia open until it finishes."); selSize.setTextColor(k.t.palette.muted);
             selTrack.setVisibility(View.VISIBLE); selBar.setScaleX(Math.max(0.02f, st.percent() / 100f));
             selBtn.setText("Cancel"); selBtn.setAlpha(1f); selBtn.setOnClickListener(v -> AreaStore.cancel());
         } else if (st.finished) { selTitle.setText("Setting up " + st.name); selKm.setText("Almost ready…"); selBar.setScaleX(1f); }

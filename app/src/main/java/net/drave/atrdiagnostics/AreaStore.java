@@ -14,8 +14,8 @@ import java.util.zip.ZipInputStream;
 /**
  * Offline areas the rider chooses, Google Maps style. The country is published as a grid of small cells (plus shared
  * base routing tiles) on the app's GitHub release. The rider frames a rectangle; every cell it touches is downloaded,
- * checked and merged into one area folder under files/regions, where NavSession finds it. Nothing downloads unless
- * the rider asks.
+ * checked and merged into one area folder under files/regions, where NavSession finds it. The rider asks for each
+ * area once; newer maps for it then come by themselves on Wi-Fi (MapUpdates).
  * <p>Each map build is a generation with its own release ("maps-g20261101T000000Z") that never changes once
  * uploaded. maps/areas-current.json is the live generation's index; it names that release and lists its files with
  * sizes and sha256. A newer generation is uploaded first and areas-current.json switched last; the previous
@@ -34,6 +34,8 @@ public final class AreaStore {
     }
     /** Above this much raw road data the merged area would not fit comfortably in a phone's memory. */
     public static final long MAX_ROADS = 60L * 1024 * 1024;
+    /** Storage an automatic update leaves free. */
+    private static final long SPARE = 200L * 1024 * 1024;
 
     /** A file name from the map index, used as a path in the download folder: a plain name only, never "../". */
     static String safeName(String f) throws JSONException { if (!f.matches("[A-Za-z0-9._-]+\\.zip") || f.startsWith(".")) throw new JSONException("Bad file name in the map index: " + f); return f; }
@@ -83,16 +85,24 @@ public final class AreaStore {
 
     /** Cells touched by the framed rectangle, with download size (shared tiles counted once), road data size and km. */
     public static Selection select(Catalog cat, double minLat, double minLon, double maxLat, double maxLon, double centerLat, double centerLon) {
-        ArrayList<Cell> out = new ArrayList<>(); LinkedHashSet<String> needs = new LinkedHashSet<>(); long bytes = 0, roads = 0;
+        ArrayList<Cell> out = new ArrayList<>(); long roads = 0;
         Cell middle = null; double best = Double.MAX_VALUE;
         for (Cell c : cat.cells) if (c.touches(minLat, minLon, maxLat, maxLon)) {
-            out.add(c); bytes += c.bytes; roads += c.roadsBytes; needs.addAll(Arrays.asList(c.needs));
+            out.add(c); roads += c.roadsBytes;
             double d = GeoMath.distance(centerLat, centerLon, (c.box[1] + c.box[3]) / 2, (c.box[0] + c.box[2]) / 2);
             if (!c.label.isEmpty() && d < best) { best = d; middle = c; }
         }
-        for (String n : needs) { Base b = cat.base.get(n); if (b != null) bytes += b.bytes; }
         double w = GeoMath.distance(centerLat, minLon, centerLat, maxLon) / 1000, h = GeoMath.distance(minLat, centerLon, maxLat, centerLon) / 1000;
-        return new Selection(out, bytes, roads, w, h, middle == null ? "" : middle.label);
+        return new Selection(out, bytes(cat, out), roads, w, h, middle == null ? "" : middle.label);
+    }
+
+    /** The shared base files these squares need, each once. */
+    private static Set<String> needs(List<Cell> cells) { LinkedHashSet<String> n = new LinkedHashSet<>(); for (Cell c : cells) n.addAll(Arrays.asList(c.needs)); return n; }
+    /** What downloading these squares takes, with their base files. */
+    static long bytes(Catalog cat, List<Cell> cells) {
+        long sum = 0; for (Cell c : cells) sum += c.bytes;
+        for (String n : needs(cells)) { Base b = cat.base.get(n); if (b != null) sum += b.bytes; }
+        return sum;
     }
 
     // ---------------------------------------------------------------- catalog
@@ -120,6 +130,22 @@ public final class AreaStore {
     public static boolean update(Context c, Catalog cat, Area a) {
         List<Cell> cells = updateCells(cat, a); if (cells.isEmpty()) return false;
         download(c, cat, cells, a.name, a.home, a); return true;
+    }
+    /** The installed areas that have a newer map in {@code cat}, without any whose squares can't be matched there (see updateCells). */
+    static List<Area> due(Catalog cat, List<Area> installed) {
+        ArrayList<Area> out = new ArrayList<>();
+        for (Area a : installed) if (a.outdated(cat) && !updateCells(cat, a).isEmpty()) out.add(a);
+        return out;
+    }
+    /**
+     * Updates areas one after another, until all are done, one fails or {@code stop} is set. All in one go, because
+     * directions from one area into another need both on the same build (CombinedGraph). Call off the main thread.
+     * True if every area was updated.
+     */
+    static boolean updateAll(Context context, Catalog cat, List<Area> areas, boolean automatic, AtomicBoolean stop) {
+        Context c = context.getApplicationContext();
+        for (Area a : areas) if (a.dir.isDirectory() && (!claim(a.name, automatic, stop) || !install(c, cat, updateCells(cat, a), a.name, a.home, a, automatic))) return false;
+        return true;
     }
     public static Catalog cached(Context c) {
         try { return parse(c.getSharedPreferences("areas", 0).getString("index", "{}")); } catch (JSONException e) { return new Catalog(Collections.emptyList(), Collections.emptyMap(), "", "", ""); }
@@ -177,8 +203,10 @@ public final class AreaStore {
         public final String name, error; public final long done, total; public final boolean running, finished;
         /** Downloaded and checked; replaces the installed area when the ride ends. */
         public final boolean waiting;
-        State(String name, long done, long total, boolean running, boolean finished, String error) { this(name, done, total, running, finished, error, false); }
-        State(String name, long done, long total, boolean running, boolean finished, String error, boolean waiting) { this.name = name; this.done = done; this.total = total; this.running = running; this.finished = finished; this.error = error; this.waiting = waiting; }
+        /** Started by MapUpdates, not by the rider: it shows its progress but never interrupts with a notice. */
+        public final boolean automatic;
+        State(String name, long done, long total, boolean running, boolean finished, String error) { this(name, done, total, running, finished, error, false, false); }
+        State(String name, long done, long total, boolean running, boolean finished, String error, boolean waiting, boolean automatic) { this.name = name; this.done = done; this.total = total; this.running = running; this.finished = finished; this.error = error; this.waiting = waiting; this.automatic = automatic; }
         public int percent() { return total <= 0 ? 0 : (int)Math.min(100, done * 100 / total); }
         public String progressLabel() { return waiting ? "Ready · updates when the ride ends" : percent() + "% · " + Math.round(done / 1048576.0) + " of " + Math.max(1, Math.round(total / 1048576.0)) + " MB"; }
     }
@@ -188,70 +216,93 @@ public final class AreaStore {
     public static State state() { return state; }
     /**
      * A finished download is announced once (the "ready" notice, leaving the area picker). True the first time for that
-     * download; after that it is history, so opening the picker later doesn't send the rider straight back out. Main thread.
+     * download; after that it is history, so opening the picker later doesn't send the rider straight back out. An
+     * automatic update is never announced. Main thread.
      */
-    public static boolean announce(State s) { if (s == null || !s.finished || s == announced) return false; announced = s; return true; }
+    public static boolean announce(State s) { if (s == null || !s.finished || s.automatic || s == announced) return false; announced = s; return true; }
     private static State announced;
     public static void listen(Listener l) { synchronized (listeners) { listeners.add(l); } }
     public static void unlisten(Listener l) { synchronized (listeners) { listeners.remove(l); } }
-    public static void cancel() { cancel.set(true); }
+    public static void cancel() { declined = true; cancel.set(true); }
+    /** The rider cancelled the latest download. */
+    static boolean declined() { return declined; }
+    private static volatile boolean declined;
+    /** Ends an automatic update. One that is only waiting for a ride to end goes on: it is complete. True if one was stopped. */
+    static synchronized boolean stopAutomatic() {
+        State s = state; if (s == null || !s.running || !s.automatic || s.waiting) return false;
+        cancel.set(true); return true;
+    }
+    /** While the rider is choosing an area to download, automatic updates keep out of the way; afterwards any held back start again. */
+    static synchronized void hold(Context c, boolean on) {
+        held = on;
+        if (on) heldBack |= stopAutomatic(); else if (heldBack) { heldBack = false; MapUpdates.soon(c); }
+    }
+    private static boolean held, heldBack;
     private static synchronized Handler main() { if (main == null) main = new Handler(Looper.getMainLooper()); return main; }
     private static void post(State s) { state = s; main().post(() -> { List<Listener> copy; synchronized (listeners) { copy = new ArrayList<>(listeners); } for (Listener l : copy) l.onArea(s); }); }
 
+    /** Takes the one download slot. False if a download has it, once {@code stop} is set, or for an automatic update on hold. */
+    private static synchronized boolean claim(String name, boolean automatic, AtomicBoolean stop) {
+        if (automatic && held) { heldBack = true; return false; }
+        if (stop.get() || state != null && state.running) return false;
+        declined = false; cancel.set(false); post(new State(name, 0, 1, true, false, null, false, automatic)); return true;
+    }
     /** Download the selection as a new area, or (with {@code replace}) refresh an existing one. One at a time. */
-    public static synchronized void download(Context context, Catalog chosen, List<Cell> chosenCells, String name, double[] home, Area replace) {
-        if (state != null && state.running) return;
-        Context c = context.getApplicationContext(); cancel.set(false);
-        post(new State(name, 0, 1, true, false, null));
-        new Thread(() -> {
-            // The squares may have been picked from the index saved on the phone. If the maps were rebuilt since, take
-            // the newer build, square by square: an older generation's files are eventually deleted (and before
-            // generations, files were replaced in place and no longer matched their checksums).
-            Catalog cat = chosen; List<Cell> cells = chosenCells;
-            try { Catalog fresh = fetch(c); if (newer(fresh, chosen)) { cat = fresh; cells = same(fresh, chosenCells); } } catch (Exception ignored) {}
-            if (cells.isEmpty()) { post(new State(name, 0, 1, false, false, "The maps were just updated. Choose your area again.")); return; }
-            LinkedHashSet<String> needs = new LinkedHashSet<>(); long total = 0;
-            for (Cell x : cells) { total += x.bytes; needs.addAll(Arrays.asList(x.needs)); }
-            for (String n : needs) { Base b = cat.base.get(n); if (b != null) total += b.bytes; }
-            long all = total; post(new State(name, 0, all, true, false, null));
-            String id = replace != null ? replace.id : "area-" + System.currentTimeMillis();
-            File tmp = new File(root(c), id + ".building"), target = new File(root(c), id), cache = new File(c.getCacheDir(), "area-download");
-            long[] done = {0}; Merger merge = null;
-            try {
-                delete(tmp); cache.mkdirs(); if (!tmp.mkdirs()) throw new IOException("Not enough storage");
-                merge = new Merger(tmp);
-                String from = files(base(c), cat);
-                for (String n : needs) { Base b = cat.base.get(n); if (b == null) continue; File z = fetch(from, new File(cache, b.file), b.file, b.sha256, done, all, name); cancelled(); merge.add(z); z.delete(); }
-                double[] bounds = {180, 90, -180, -90}; JSONArray areas = new JSONArray(), ids = new JSONArray();
-                for (Cell x : cells) {
-                    File z = fetch(from, new File(cache, x.file), x.file, x.sha256, done, all, name); cancelled(); merge.add(z); z.delete();
-                    bounds[0] = Math.min(bounds[0], x.box[0]); bounds[1] = Math.min(bounds[1], x.box[1]); bounds[2] = Math.max(bounds[2], x.box[2]); bounds[3] = Math.max(bounds[3], x.box[3]);
-                    areas.put(new JSONArray().put(x.box[0]).put(x.box[1]).put(x.box[2]).put(x.box[3])); ids.put(x.id);
-                }
-                merge.close(); merge = null; cancelled();
-                if (!new File(tmp, "valhalla").isDirectory()) throw new IOException("The map file is incomplete");
-                double[] h = home != null ? home : new double[]{(bounds[1] + bounds[3]) / 2, (bounds[0] + bounds[2]) / 2};
-                JSONObject region = new JSONObject().put("id", id).put("display_name", name).put("bounds", new JSONArray().put(bounds[0]).put(bounds[1]).put(bounds[2]).put(bounds[3]))
-                    .put("areas", areas).put("cells", ids).put("home", new JSONArray().put(h[0]).put(h[1])).put("built", cat.built).put("generation", cat.generation)
-                    .put("source", "OpenStreetMap").put("license", "ODbL-1.0").put("attribution", "© OpenStreetMap contributors");
-                JSONObject demo = demo(new File(tmp, "places.json"), h); if (demo != null) region.put("demo", demo);
-                try (FileOutputStream o = new FileOutputStream(new File(tmp, "region.json"))) { o.write(region.toString(2).getBytes(StandardCharsets.UTF_8)); }
-                // A ride reads the installed area's routing tiles and road squares as it goes: an update waits for the ride to end.
-                NavSession nav = NavSession.get(c);
-                if (target.exists() && nav.active) { post(new State(name, all, all, true, false, null, true)); awaitRideEnd(() -> nav.active, cancel, 3000); }
-                try { nav.forget(id).get(10, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}  // closed before the folder is swapped under it
-                File old = trash(c, id); boolean hadOld = target.exists();
-                swap(tmp, target, old);
-                if (hadOld) new Thread(() -> delete(old), "daanvia-remove").start();
-                post(new State(name, all, all, false, true, null));
-                NavSession.get(c).reload(id);
-            } catch (Exception e) {
-                if (merge != null) try { merge.close(); } catch (IOException ignored) {}
-                delete(tmp);
-                String why = cancel.get() ? "Download cancelled" : e instanceof IOException && e.getMessage() != null && !e.getMessage().contains("://") ? e.getMessage() : "Download failed. Check your connection and try again.";
-                post(new State(name, 0, all, false, false, why));
+    public static void download(Context context, Catalog chosen, List<Cell> chosenCells, String name, double[] home, Area replace) {
+        if (!claim(name, false, new AtomicBoolean())) return;
+        Context c = context.getApplicationContext();
+        // This area now has the newest maps: any others follow, or directions between them would stop working.
+        new Thread(() -> { if (install(c, chosen, chosenCells, name, home, replace, false)) MapUpdates.soon(c); }, "daanvia-area").start();
+    }
+    /** Downloads, checks and installs an area in the slot taken by claim, on the calling thread. True if it is installed. */
+    private static boolean install(Context c, Catalog chosen, List<Cell> chosenCells, String name, double[] home, Area replace, boolean automatic) {
+        // The squares may have been picked from the index saved on the phone. If the maps were rebuilt since, take
+        // the newer build, square by square: an older generation's files are eventually deleted (and before
+        // generations, files were replaced in place and no longer matched their checksums).
+        Catalog cat = chosen; List<Cell> cells = chosenCells;
+        try { Catalog fresh = fetch(c); if (newer(fresh, chosen)) { cat = fresh; cells = same(fresh, chosenCells); } } catch (Exception ignored) {}
+        if (cells.isEmpty()) { post(new State(name, 0, 1, false, false, "The maps were just updated. Choose your area again.", false, automatic)); return false; }
+        Set<String> needs = needs(cells); long all = bytes(cat, cells); post(new State(name, 0, all, true, false, null, false, automatic));
+        String id = replace != null ? replace.id : "area-" + System.currentTimeMillis();
+        File tmp = new File(root(c), id + ".building"), target = new File(root(c), id), cache = new File(c.getCacheDir(), "area-download");
+        long[] done = {0}; Merger merge = null;
+        try {
+            // Old and new copies are side by side until the swap; an update nobody asked for mustn't fill up the phone.
+            if (automatic && root(c).getUsableSpace() < replace.diskBytes() + all + SPARE) throw new IOException("Not enough storage");
+            delete(tmp); cache.mkdirs(); if (!tmp.mkdirs()) throw new IOException("Not enough storage");
+            merge = new Merger(tmp);
+            String from = files(base(c), cat);
+            for (String n : needs) { Base b = cat.base.get(n); if (b == null) continue; File z = fetch(from, new File(cache, b.file), b.file, b.sha256, done, all, name, automatic); cancelled(); merge.add(z); z.delete(); }
+            double[] bounds = {180, 90, -180, -90}; JSONArray areas = new JSONArray(), ids = new JSONArray();
+            for (Cell x : cells) {
+                File z = fetch(from, new File(cache, x.file), x.file, x.sha256, done, all, name, automatic); cancelled(); merge.add(z); z.delete();
+                bounds[0] = Math.min(bounds[0], x.box[0]); bounds[1] = Math.min(bounds[1], x.box[1]); bounds[2] = Math.max(bounds[2], x.box[2]); bounds[3] = Math.max(bounds[3], x.box[3]);
+                areas.put(new JSONArray().put(x.box[0]).put(x.box[1]).put(x.box[2]).put(x.box[3])); ids.put(x.id);
             }
-        }, "daanvia-area").start();
+            merge.close(); merge = null; cancelled();
+            if (!new File(tmp, "valhalla").isDirectory()) throw new IOException("The map file is incomplete");
+            double[] h = home != null ? home : new double[]{(bounds[1] + bounds[3]) / 2, (bounds[0] + bounds[2]) / 2};
+            JSONObject region = new JSONObject().put("id", id).put("display_name", name).put("bounds", new JSONArray().put(bounds[0]).put(bounds[1]).put(bounds[2]).put(bounds[3]))
+                .put("areas", areas).put("cells", ids).put("home", new JSONArray().put(h[0]).put(h[1])).put("built", cat.built).put("generation", cat.generation)
+                .put("source", "OpenStreetMap").put("license", "ODbL-1.0").put("attribution", "© OpenStreetMap contributors");
+            JSONObject demo = demo(new File(tmp, "places.json"), h); if (demo != null) region.put("demo", demo);
+            try (FileOutputStream o = new FileOutputStream(new File(tmp, "region.json"))) { o.write(region.toString(2).getBytes(StandardCharsets.UTF_8)); }
+            // A ride reads the installed area's routing tiles and road squares as it goes: an update waits for the ride to end.
+            NavSession nav = NavSession.get(c);
+            if (target.exists() && nav.active) { post(new State(name, all, all, true, false, null, true, automatic)); awaitRideEnd(() -> nav.active, cancel, 3000); }
+            try { nav.forget(id).get(10, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}  // closed before the folder is swapped under it
+            File old = trash(c, id); boolean hadOld = target.exists();
+            swap(tmp, target, old);
+            if (hadOld) new Thread(() -> delete(old), "daanvia-remove").start();
+            post(new State(name, all, all, false, true, null, false, automatic));
+            nav.reload(hadOld && !nav.regionId.isEmpty() ? nav.regionId : id);  // an update leaves the rider on the area they are looking at
+            return true;
+        } catch (Exception e) {
+            if (merge != null) try { merge.close(); } catch (IOException ignored) {}
+            delete(tmp);
+            String why = cancel.get() ? "Download cancelled" : e instanceof IOException && e.getMessage() != null && !e.getMessage().contains("://") ? e.getMessage() : "Download failed. Check your connection and try again.";
+            post(new State(name, 0, all, false, false, why, false, automatic)); return false;
+        }
     }
 
     /** A later build than {@code than} (an empty "built" is oldest). */
@@ -269,11 +320,11 @@ public final class AreaStore {
         if (!fresh.renameTo(target)) { if (hadOld) aside.renameTo(target); throw new IOException("Could not save the map"); }
     }
 
-    private static File fetch(String from, File to, String file, String sha256, long[] done, long total, String name) throws Exception {
+    private static File fetch(String from, File to, String file, String sha256, long[] done, long total, String name, boolean automatic) throws Exception {
         long start = done[0];
-        try { Http.download(from + file, to, sha256, cancel, (d, t) -> { done[0] = start + d; post(new State(name, done[0], total, true, false, null)); }, 10000, 30000); }
+        try { Http.download(from + file, to, sha256, cancel, (d, t) -> { done[0] = start + d; post(new State(name, done[0], total, true, false, null, false, automatic)); }, 10000, 30000); }
         catch (Http.Status e) { if (e.code == 404) throw new Missing(); throw e; }
-        done[0] = start + to.length(); post(new State(name, done[0], total, true, false, null));
+        done[0] = start + to.length(); post(new State(name, done[0], total, true, false, null, false, automatic));
         return to;
     }
 

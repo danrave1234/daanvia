@@ -32,7 +32,7 @@ const features: Feature[] = [
     points: [
       'Map areas cover the whole country, from Luzon to Mindanao.',
       <>Find your town first: 1,650 towns are built in, even before any download.</>,
-      <>When new map data is out you get “New map data for your area · Update”.</>,
+      'When new map data is out, your downloaded areas update by themselves on Wi-Fi.',
       <>Settings › Downloaded maps shows what uses space, with Free up space.</>,
     ],
     shot: { kind: 'clip', src: media('/media/area.mp4'), poster: media('/media/area.webp'), alt: 'Framing a map area and seeing its size before downloading' },

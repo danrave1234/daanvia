@@ -374,7 +374,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     }
     /**
      * A newer map index, for the Update buttons: at most every 6 hours, like the home screen's own check (whose time it
-     * reads but doesn't set, so the home screen still offers the update). Otherwise the index saved on the phone is used.
+     * reads but doesn't set, so the home screen still starts the update). Otherwise the index saved on the phone is used.
      */
     private void refreshCatalog() {
         SharedPreferences p = getSharedPreferences("areas", 0); long now = System.currentTimeMillis();
@@ -392,7 +392,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         mapList.removeAllViews(); mapsTheme.clear();
         AreaStore.State st = AreaStore.state();
         if (st != null && st.running) {
-            LinearLayout r = mk.listRow(IconDrawable.DOWNLOAD, "Downloading " + st.name, st.progressLabel(), null, null);
+            LinearLayout r = mk.listRow(IconDrawable.DOWNLOAD, (st.automatic ? "Updating " : "Downloading ") + st.name, st.progressLabel(), null, null);
             TextView cancel = mk.text("Cancel", 13.5f, 700, ACCENT); cancel.setPadding(mk.dp(12), mk.dp(8), 0, mk.dp(8)); Gabi.press(cancel, AreaStore::cancel); r.addView(cancel);
             mapList.addView(r);
         }
@@ -400,7 +400,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         for (AreaStore.Area a : list) {
             boolean update = a.outdated(catalog), confirming = a.id.equals(confirmRemove);
             Long bytes = sizes.get(a.dir.getPath()); if (bytes == null) measureSizes(list);
-            String sub = a.kmLabel() + (bytes == null ? "" : " · " + Math.max(1, Math.round(bytes / 1048576.0)) + " MB") + (update ? " · update available" : "");
+            String sub = a.kmLabel() + (bytes == null ? "" : " · " + Math.max(1, Math.round(bytes / 1048576.0)) + " MB") + (update ? " · updates on Wi-Fi" : "");
             LinearLayout r = mk.listRow(IconDrawable.MAP, a.name, sub, null, null);
             if (update) { TextView u = mk.text("Update", 13.5f, 700, ACCENT); u.setPadding(mk.dp(12), mk.dp(8), mk.dp(6), mk.dp(8)); Gabi.press(u, () -> updateArea(a)); r.addView(u); }
             // No Remove while a download runs: it may be this very area's update, swapping its folder.

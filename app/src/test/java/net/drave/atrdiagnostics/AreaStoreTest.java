@@ -41,6 +41,19 @@ public class AreaStoreTest {
         try{AreaStore.files(AreaStore.BASE,AreaStore.parse("{\"release\":\"../evil\"}"));fail("odd release accepted");}catch(IllegalArgumentException expected){}
         // A download only ever moves to a newer index: during the switch the app may briefly read the old one.
         assertTrue(AreaStore.newer(g,legacy));assertFalse(AreaStore.newer(legacy,g));assertFalse(AreaStore.newer(g,g));}
+    private static AreaStore.Area area(String name,String built,String cell,String box) throws Exception{
+        return new AreaStore.Area(new File(name),new org.json.JSONObject("{\"id\":\"area-"+name+"\",\"display_name\":\""+name+"\",\"built\":\""+built+"\",\"bounds\":"+box+",\"areas\":["+box+"],\"cells\":[\""+cell+"\"]}"));}
+    @Test public void everyAreaWithANewerMapIsDue() throws Exception{
+        AreaStore.Catalog c=AreaStore.parse(INDEX);String old="2026-10-01T00:00:00Z";
+        AreaStore.Area cebu=area("Cebu",old,"c1","[123.75,10.25,124.0,10.5]"),mandaue=area("Mandaue",old,"c2","[124.0,10.25,124.25,10.5]"),
+            current=area("Manila","2026-10-19T00:00:00Z","c3","[120.75,14.5,121.0,14.75]"),gone=area("Gone",old,"c9","[118.0,9.0,118.5,9.5]");
+        assertEquals(java.util.Arrays.asList(cebu,mandaue),AreaStore.due(c,java.util.Arrays.asList(cebu,mandaue,current,gone)));
+        assertTrue(AreaStore.due(c,java.util.Collections.emptyList()).isEmpty());
+        assertTrue(AreaStore.due(AreaStore.parse("{}"),java.util.Arrays.asList(cebu)).isEmpty());}
+    @Test public void anUpdatesSizeCountsSharedFilesOnceAndSkipsUnknownOnes() throws Exception{
+        AreaStore.Catalog c=AreaStore.parse(INDEX);
+        assertEquals(8000000+4000000+2000000+1000000,AreaStore.bytes(c,c.cells.subList(0,2)));assertEquals(0,AreaStore.bytes(c,java.util.Collections.emptyList()));
+        assertEquals(8000000,AreaStore.bytes(AreaStore.parse("{}"),c.cells.subList(0,1)));}
     @Test public void updateWaitsForTheRideToEnd() throws Exception{
         int[] asked={0};java.util.concurrent.atomic.AtomicBoolean stop=new java.util.concurrent.atomic.AtomicBoolean();
         AreaStore.awaitRideEnd(()->++asked[0]<4,stop,1);
@@ -49,7 +62,7 @@ public class AreaStoreTest {
         stop.set(true);
         try{AreaStore.awaitRideEnd(()->true,stop,1);fail("a cancelled download must not keep waiting");}catch(IOException expected){}}
     @Test public void waitingUpdateSaysWhenItApplies(){
-        assertEquals("Ready · updates when the ride ends",new AreaStore.State("Cebu",10,10,true,false,null,true).progressLabel());
+        assertEquals("Ready · updates when the ride ends",new AreaStore.State("Cebu",10,10,true,false,null,true,false).progressLabel());
         assertEquals("50% · 5 of 10 MB",new AreaStore.State("Cebu",5L<<20,10L<<20,true,false,null).progressLabel());}
     @Test public void swapReplacesAnAreaOrLeavesItAsItWas() throws Exception{
         File dir=java.nio.file.Files.createTempDirectory("swap").toFile();

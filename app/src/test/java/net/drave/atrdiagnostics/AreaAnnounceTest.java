@@ -12,6 +12,9 @@ public class AreaAnnounceTest {
         assertFalse(AreaStore.announce(new AreaStore.State("Cebu City area", 0, 1, true, false, null)));
         assertFalse(AreaStore.announce(new AreaStore.State("Cebu City area", 0, 1, false, false, "Download failed. Check your connection and try again.")));
     }
+    @Test public void anAutomaticUpdateIsNeverAnnounced() {
+        assertFalse(AreaStore.announce(new AreaStore.State("Cebu City area", 1, 1, false, true, null, false, true)));
+    }
     @Test public void theNextDownloadIsAnnouncedToo() {
         AreaStore.announce(new AreaStore.State("Cebu City area", 1, 1, false, true, null));
         assertTrue(AreaStore.announce(new AreaStore.State("Bohol area", 1, 1, false, true, null)));

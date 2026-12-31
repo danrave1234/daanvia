@@ -184,6 +184,7 @@ Release 1.0.2 (88), built 2026-12-31, replaces 1.0.1 on both tracks. Release not
   <en-US>
   • Long trips stay on the national highway instead of leaving it for back roads.
   • Routes avoid roads reported closed, and the route card names roadworks.
+  • Your downloaded maps update by themselves on Wi-Fi.
   • Ride with the phone alone: choose Phone only or Phone and bike when you start.
   • Put your own picture on the bike display instead of the map, at the size you like.
   • Take the turn card, street names, trip card, arrow or speed card off the bike display.
