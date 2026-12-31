@@ -41,9 +41,13 @@ public class ForkGuidanceTest {
             .put(new JSONArray().put(10.30).put(123.90).put(now - 3600_000))
             .put(new JSONArray().put(10.31).put(123.91).put(now - RoadBlocks.KEEP_MS - 1))
             .put(new JSONArray().put(14.55).put(121.02).put(now));
-        JSONArray near = RoadBlocks.near(all, now, 10.30, 123.90, 80);
+        JSONArray near = RoadBlocks.onTrip(all, now, 10.30, 123.90, 10.33, 123.95);
         assertEquals(1, near.length());
         assertEquals(10.30, near.getJSONObject(0).getDouble("lat"), 1e-9);
+    }
+    @Test public void aBlockNearTheDestinationOfALongTripCounts() throws Exception {
+        long now = 2_000_000_000_000L; JSONArray all = new JSONArray().put(new JSONArray().put(11.04).put(124.00).put(now));
+        assertEquals("83 km from the start", 1, RoadBlocks.onTrip(all, now, 10.315, 123.893, 11.052, 124.006).length());
     }
 
     @Test public void roadBlockedIsAVoiceCommand() {

@@ -2,6 +2,7 @@ package net.drave.atrdiagnostics;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.*;
 import android.os.Bundle;
 import android.view.*;
@@ -12,10 +13,11 @@ import static net.drave.atrdiagnostics.Gabi.Role.*;
 /**
  * Place the bike display's turn card, trip card, notification card and arrow so nothing hides behind the bike's own speedometer and
  * gauges. The phone shows the same scene the bike gets; while this screen is open the bike shows sample directions
- * with outlines and follows every drag. Saved for the paired bike.
+ * with outlines and follows every drag. Saved for the paired bike. With a wallpaper in place of the map, dragging the
+ * picture moves it, and the slider or two fingers size it. Each part can also be taken off the display and put back.
  */
 public final class TftLayoutActivity extends Activity {
-    private NavSession s; private Editor editor;
+    private NavSession s; private Editor editor; private SeekBar size; private TextView sizeText;
 
     public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -30,14 +32,59 @@ public final class TftLayoutActivity extends Activity {
         LinearLayout bar = k.row(10); bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(k.circle(IconDrawable.BACK, 44, CHIP, INK, this::finish));
         TextView title = k.text("Bike display layout", 19, 750, INK); bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        bar.addView(k.ghost("Reset", () -> { s.resetLayout(); s.saveFit(); editor.invalidate(); }));
+        bar.addView(k.ghost("Reset", () -> { s.resetLayout(); s.saveFit(); editor.invalidate(); paintSize(); paintItems(); }));
         root.addView(bar);
         editor = new Editor(this, s);
         root.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
-        TextView hint = k.text("Drag the Turn, Trip and Notification cards and the arrow where your bike’s speedometer and gauges don’t cover them. Drag a corner dot to resize a card. Your bike display follows along while it’s connected.", 13.5f, 500, MUTED);
+        boolean wall = s.wallpaperMode() && Wallpaper.exists(this);
+        root.addView(k.text("On the bike display · tap to take off or put back", 13.5f, 600, INK_SOFT));
+        LinearLayout first = k.row(8), second = k.row(8);
+        item(k, first, "Turn card", NavSession.TURN); item(k, first, "Street names", NavSession.STREET); item(k, first, "Trip card", NavSession.TRIP);
+        if (!wall) { item(k, second, "Arrow", NavSession.ARROW); item(k, second, "Speed card, no ride on", NavSession.SPEED); }
+        root.addView(first); if (!wall) root.addView(second);
+        paintItems();
+        if (wall) {
+            LinearLayout row = k.row(10); row.addView(k.text("Picture size", 14, 650, INK));
+            size = k.slider(Math.round((Wallpaper.MAX_SCALE - Wallpaper.MIN_SCALE) * 100), 0); row.addView(size, new LinearLayout.LayoutParams(0, -2, 1));
+            sizeText = k.num("", 13, 650, MUTED); sizeText.setGravity(Gravity.END); row.addView(sizeText, new LinearLayout.LayoutParams(k.dp(48), -2)); root.addView(row);
+            size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onStartTrackingTouch(SeekBar b) {} public void onStopTrackingTouch(SeekBar b) { s.saveFit(); }
+                public void onProgressChanged(SeekBar b, int v, boolean user) { if (user) s.wallScale = Wallpaper.MIN_SCALE + v / 100f; paintSizeText(); editor.invalidate(); }
+            });
+            LinearLayout buttons = k.row(8);
+            buttons.addView(k.ghost("Fill the screen", () -> { s.wallX = s.wallY = 0.5f; s.wallScale = 1; s.saveFit(); editor.invalidate(); paintSize(); }), new LinearLayout.LayoutParams(0, -2, 1));
+            buttons.addView(k.ghost("Change picture", () -> Wallpaper.choose(this, PICK)), new LinearLayout.LayoutParams(0, -2, 1));
+            root.addView(buttons); editor.sized = this::paintSize; paintSize();
+        }
+        TextView hint = k.text(wall ? "Drag the picture to move it. Set its size with the slider or two fingers. The Turn and Trip cards show over it only during a ride: drag them clear of your bike’s gauges, and drag a corner dot to resize one."
+            : "Drag the Turn, Trip and Notification cards and the arrow where your bike’s speedometer and gauges don’t cover them. Drag a corner dot to resize a card. Your bike display follows along while it’s connected.", 13.5f, 500, MUTED);
         hint.setGravity(Gravity.CENTER); root.addView(hint);
         Gabi.insets(root, (l, t, r, b, ime) -> root.setPadding(l + k.dp(16), t + k.dp(10), r + k.dp(16), b + k.dp(14)));
         setContentView(root);
+    }
+    private static final int PICK = 41;
+    private final java.util.LinkedHashMap<TextView, Integer> items = new java.util.LinkedHashMap<>();
+    private void item(Gabi.Kit k, LinearLayout row, String name, int item) {
+        TextView v = k.text(name, 13, 700, INK); v.setGravity(Gravity.CENTER); v.setMinHeight(k.dp(44)); v.setPadding(k.dp(10), 0, k.dp(10), 0); v.setTag(name);
+        Gabi.press(v, () -> { s.hiddenItems ^= item; s.saveFit(); paintItems(); editor.invalidate(); });
+        items.put(v, item); row.addView(v, new LinearLayout.LayoutParams(0, -2, name.length() > 14 ? 1.8f : 1));
+    }
+    private void paintItems() {
+        items.forEach((v, item) -> {
+            boolean on = s.shows(item); v.setText((on ? "✓ " : "") + v.getTag()); v.setContentDescription(v.getTag() + (on ? ", shown" : ", taken off"));
+            v.setBackground(Gabi.round((on ? ACCENT_SOFT : CHIP).color(Gabi.NIGHT), Gabi.dp(this, 14))); v.setTextColor((on ? ACCENT : MUTED).color(Gabi.NIGHT));
+        });
+    }
+    private void paintSize() { if (size == null) return; size.setProgress(Math.round((s.wallScale - Wallpaper.MIN_SCALE) * 100)); paintSizeText(); }
+    private void paintSizeText() { sizeText.setText(Math.round(s.wallScale * 100) + "%"); }
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK || result != RESULT_OK || data == null || data.getData() == null) return;
+        android.net.Uri picture = data.getData();
+        new Thread(() -> {
+            boolean ok; try { Wallpaper.save(this, picture); ok = true; } catch (Exception e) { ok = false; }
+            boolean saved = ok; runOnUiThread(() -> { if (isDestroyed()) return; if (saved) editor.invalidate(); else Toast.makeText(this, "That picture couldn’t be opened. Try another one.", Toast.LENGTH_LONG).show(); });
+        }, "wallpaper").start();
     }
     protected void onResume() { super.onResume(); s.layoutEditing = true; RideNotifications.previewing = true; s.signal(); }
     protected void onPause() { s.layoutEditing = false; RideNotifications.previewing = false; s.saveFit(); super.onPause(); }
@@ -46,8 +93,16 @@ public final class TftLayoutActivity extends Activity {
     static final class Editor extends View {
         private final NavSession s; private final DashboardRenderer renderer; private final float d;
         private int mode; private float[] grabbed; private float downX, downY, startX, startY, startW, startH, startScale;
-        private static final int NONE = 0, MOVE = 1, RESIZE = 2, ARROW = 3, NOTE = 4, NOTE_SIZE = 5;
-        Editor(Context c, NavSession s) { super(c); this.s = s; renderer = new DashboardRenderer(s); d = c.getResources().getDisplayMetrics().density; }
+        private static final int NONE = 0, MOVE = 1, RESIZE = 2, ARROW = 3, NOTE = 4, NOTE_SIZE = 5, WALL = 6;
+        /** Two fingers resized the picture: the slider follows. */
+        private Runnable sized; private final ScaleGestureDetector pinch;
+        private boolean wall() { return s.wallpaperMode() && Wallpaper.exists(getContext()); }
+        Editor(Context c, NavSession s) { super(c); this.s = s; renderer = new DashboardRenderer(s); d = c.getResources().getDisplayMetrics().density;
+            pinch = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                public boolean onScaleBegin(ScaleGestureDetector g) { mode = NONE; grabbed = null; return true; }
+                public boolean onScale(ScaleGestureDetector g) { s.wallScale = clamp(s.wallScale * g.getScaleFactor(), Wallpaper.MIN_SCALE, Wallpaper.MAX_SCALE); if (sized != null) sized.run(); invalidate(); return true; }
+                public void onScaleEnd(ScaleGestureDetector g) { s.saveFit(); }
+            }); }
 
         private RectF box() {
             float w = getWidth(), h = getHeight(), bw = Math.min(w, h * 5f / 3f), bh = bw * 3f / 5f;
@@ -78,29 +133,33 @@ public final class TftLayoutActivity extends Activity {
 
         public boolean onTouchEvent(MotionEvent e) {
             RectF sc = scene(); if (sc.width() <= 0) return false;
+            if (wall()) pinch.onTouchEvent(e);
             float fx = (e.getX() - sc.left) / sc.width(), fy = (e.getY() - sc.top) / sc.height();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
                     getParent().requestDisallowInterceptTouchEvent(true);
                     downX = fx; downY = fy; mode = NONE; grabbed = null;
                     float ax = sc.left + s.arrowX * sc.width(), ay = sc.top + s.arrowY * sc.height();
-                    if (Math.hypot(e.getX() - ax, e.getY() - ay) < 40 * d) { mode = ARROW; startX = s.arrowX; startY = s.arrowY; return true; }
+                    if (!wall() && s.shows(NavSession.ARROW) && Math.hypot(e.getX() - ax, e.getY() - ay) < 40 * d) { mode = ARROW; startX = s.arrowX; startY = s.arrowY; return true; }
                     // The notification card is drawn over the others, so it is picked first where they overlap.
                     float[] note = renderer.noteBox;
                     float nx = sc.left + (note[0] + note[2]) * sc.width(), ny = sc.top + (note[1] + note[3]) * sc.height();
                     if (Math.hypot(e.getX() - nx, e.getY() - ny) < 30 * d) { mode = NOTE_SIZE; startW = note[2]; startScale = s.noteScale; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); return true; }
                     if (fx >= note[0] && fx <= note[0] + note[2] && fy >= note[1] && fy <= note[1] + note[3]) { mode = NOTE; startX = s.noteX; startY = s.noteY; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); return true; }
                     for (float[] card : new float[][]{s.tripCard, s.turnCard}) {
+                        if (!s.shows(card == s.tripCard ? NavSession.TRIP : NavSession.TURN)) continue;
                         float cx = sc.left + (card[0] + card[2]) * sc.width(), cy = sc.top + (card[1] + card[3]) * sc.height();
                         if (Math.hypot(e.getX() - cx, e.getY() - cy) < 30 * d) { mode = RESIZE; grabbed = card; break; }
                         if (fx >= card[0] && fx <= card[0] + card[2] && fy >= card[1] && fy <= card[1] + card[3]) { mode = MOVE; grabbed = card; break; }
                     }
                     if (grabbed != null) { startX = grabbed[0]; startY = grabbed[1]; startW = grabbed[2]; startH = grabbed[3]; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); }
+                    else if (wall()) { mode = WALL; startX = s.wallX; startY = s.wallY; }
                     return mode != NONE;
                 }
                 case MotionEvent.ACTION_MOVE: {
                     float dx = fx - downX, dy = fy - downY;
                     if (mode == ARROW) { s.arrowX = clamp(startX + dx, 0.06f, 0.94f); s.arrowY = clamp(startY + dy, 0.08f, 0.94f); }
+                    else if (mode == WALL) { s.wallX = clamp(startX + dx, 0, 1); s.wallY = clamp(startY + dy, 0, 1); }
                     // The card keeps its shape: the dot's sideways drag scales all of it, text included.
                     else if (mode == NOTE_SIZE) s.noteScale = clamp(startScale * (startW + dx) / Math.max(0.01f, startW), NavSession.NOTE_MIN, NavSession.NOTE_MAX);
                     else if (mode == NOTE) { float[] note = renderer.noteBox; s.noteX = clamp(startX + dx, note[2] / 2, 1 - note[2] / 2); s.noteY = clamp(startY + dy, 0, 1 - note[3]); }

@@ -1,0 +1,27 @@
+{
+ "version": 1,
+ "updated": "2026-12-31",
+ "closures": [
+  {
+   "name": "Tabunok Bridge, Sogod",
+   "lat": 10.77311, "lon": 124.01262,
+   "status": "closed",
+   "until": "2027-02-28",
+   "source": "Rider report, December 2026. Quake-damaged bridge in the Cebu Province repair programme, May 2026."
+  },
+  {
+   "name": "Cadaruhan Bridge, Borbon",
+   "lat": 10.84232, "lon": 124.03330,
+   "status": "works",
+   "until": "2027-02-28",
+   "source": "Cebu Province quake repair programme, 2026; a rider met detours on this road in December 2026."
+  },
+  {
+   "name": "Piyo Bridge, Tabogon",
+   "lat": 10.93596, "lon": 124.02750,
+   "status": "works",
+   "until": "2027-02-28",
+   "source": "Cebu Province quake repair programme, 2026; a rider met detours on this road in December 2026."
+  }
+ ]
+}

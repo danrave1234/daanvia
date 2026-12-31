@@ -107,7 +107,13 @@ public final class NavSession {
     public volatile float[] turnCard=DEFAULT_TURN.clone(),tripCard=DEFAULT_TRIP.clone();public volatile float arrowX=DEFAULT_ARROW_X,arrowY=DEFAULT_ARROW_Y;
     /** True while the layout editor is open: the display shows sample directions and outlines its cards. */
     public volatile boolean layoutEditing;
-    public void resetLayout(){turnCard=DEFAULT_TURN.clone();tripCard=DEFAULT_TRIP.clone();arrowX=DEFAULT_ARROW_X;arrowY=DEFAULT_ARROW_Y;noteX=DEFAULT_NOTE_X;noteY=DEFAULT_NOTE_Y;noteScale=1f;}
+    /** Parts of the bike display the rider can take off it (Edit display layout), saved per bike in {@link #hiddenItems}. */
+    static final int TURN=1,TRIP=2,ARROW=4,STREET=8,SPEED=16;
+    public volatile int hiddenItems;
+    boolean shows(int item){return (hiddenItems&item)==0;}
+    /** The bike display's wallpaper: its middle as a part of the screen, and its size (see Wallpaper.place). */
+    public volatile float wallX=.5f,wallY=.5f,wallScale=1f;
+    public void resetLayout(){hiddenItems=0;wallX=wallY=.5f;wallScale=1f;turnCard=DEFAULT_TURN.clone();tripCard=DEFAULT_TRIP.clone();arrowX=DEFAULT_ARROW_X;arrowY=DEFAULT_ARROW_Y;noteX=DEFAULT_NOTE_X;noteY=DEFAULT_NOTE_Y;noteScale=1f;}
     static String cards(float[] t,float[] r,float ax,float ay,float nx,float ny,float ns){StringBuilder b=new StringBuilder();for(float v:t)b.append(v).append(',');for(float v:r)b.append(v).append(',');return b.append(ax).append(',').append(ay).append(',').append(nx).append(',').append(ny).append(',').append(ns).toString();}
     void cards(String saved){resetLayout();if(saved==null||saved.isEmpty())return;try{String[] v=saved.split(",");if(v.length!=10&&v.length!=12&&v.length!=13)return;float[] n=new float[v.length];for(int i=0;i<v.length;i++)n[i]=Float.parseFloat(v[i]);turnCard=new float[]{n[0],n[1],n[2],n[3]};tripCard=new float[]{n[4],n[5],n[6],n[7]};arrowX=n[8];arrowY=n[9];if(n.length>=12){noteX=n[10];noteY=n[11];}if(n.length==13)noteScale=Math.max(NOTE_MIN,Math.min(NOTE_MAX,n[12]));}catch(NumberFormatException e){resetLayout();}}
     /** A road line for the bike display, its points packed as lat,lon floats (about 1 m precision) to keep a large area in memory. Bridge / tunnel / layer come from the map data (package schema 4) and draw overpasses above the roads they cross. */
@@ -444,18 +450,25 @@ public final class NavSession {
     private JSONObject leavingNear(Region region,double a,double b,double c,double d)throws Exception{
         return avoiding(region,RouteRequest.startingWithin(RouteRequest.between(a,b,c,d,!active),100),a,b);}
     /**
-     * Runs a route request keeping away from roads the rider marked blocked (RoadBlocks) and, mid-ride, leaving the way the
+     * Runs a route request keeping away from roads the rider marked blocked (RoadBlocks) or reported closed (Closures) and, mid-ride, leaving the way the
      * rider is heading. Whatever can't work is dropped in this order: the heading first, then the blocks (a block right at
      * the start or the destination), so a road marked blocked only comes back when there is no other way at all.
      */
     private JSONObject avoiding(Region region,JSONObject req,double a,double b)throws Exception{
         double[] h=headedFrom;JSONObject headed=null;
         if(h!=null&&h[0]==a&&h[1]==b){headed=new JSONObject(req.toString());RouteRequest.headed(headed.getJSONArray("locations").getJSONObject(0),h[2],(float)h[3],(float)h[4]);}
-        JSONArray blocks=RoadBlocks.near(context,a,b,80);ArrayList<JSONObject> tries=new ArrayList<>();
+        JSONArray blocks=avoided(region,req,a,b);ArrayList<JSONObject> tries=new ArrayList<>();
         if(blocks.length()>0){if(headed!=null)tries.add(new JSONObject(headed.toString()).put("exclude_locations",blocks));tries.add(new JSONObject(req.toString()).put("exclude_locations",blocks));}
         if(headed!=null)tries.add(headed);
         for(JSONObject t:tries)try{return run(region,t);}catch(Throwable failed){android.util.Log.w("Daanvia","Route attempt failed; trying with fewer conditions",failed);}
         return run(region,req);}
+    /** The roads a request keeps off. Only those on downloaded maps: the router drops the whole list over one it can't place. */
+    private JSONArray avoided(Region region,JSONObject req,double a,double b)throws JSONException{
+        JSONArray at=req.getJSONArray("locations");JSONObject end=at.getJSONObject(at.length()-1);double c=end.getDouble("lat"),d=end.getDouble("lon");
+        JSONArray out=new JSONArray();JSONArray marked=RoadBlocks.onTrip(context,a,b,c,d);
+        for(int i=marked.length()-1;i>=0&&out.length()<50-Closures.MAX_AVOIDED;i--){JSONObject m=marked.getJSONObject(i);if(region.contains(m.getDouble("lat"),m.getDouble("lon")))out.put(m);}
+        int listed=0;for(Closures.Closure x:Closures.current(context))if(x.closed&&listed<Closures.MAX_AVOIDED&&region.contains(x.lat,x.lon)&&Closures.nearTrip(x.lat,x.lon,a,b,c,d)){out.put(new JSONObject().put("lat",x.lat).put("lon",x.lon));listed++;}
+        return out;}
     /** Where the rider was, and their heading, when the reroute running now was asked for; null when not moving. */
     private volatile double[] headedFrom;
     private JSONObject run(Region region,JSONObject req)throws Exception{JSONObject response=new JSONObject(engine(region).routeRaw(req.toString()));response.getJSONObject("trip");return response;}
@@ -496,6 +509,7 @@ public final class NavSession {
         // pin is far from any road is a normal route and gets no warning.
         endsShort=lastFellBack&&!lastPrivate?GeoMath.distance(end[0],end[1],destLat,destLon):0;
         startsShort=lastFellBack?GeoMath.distance(first[0],first[1],lat,lon):0;
+        roadNotice=Closures.notice(Closures.on(shape,Closures.current(context)));
         coverageGap=null;for(double[] point:shape)if(!inRegion(point[0],point[1])){coverageGap=point;break;}
     }
     /**
@@ -555,6 +569,8 @@ public final class NavSession {
     }
     /** Possible mapped gate crossings on the chosen route; map points cannot establish staffed guardhouses. */
     public volatile int gates;public volatile boolean privateRoad;
+    /** Roadworks, or a closure with no way around, on the chosen route (Closures.notice); "" for none. */
+    volatile String roadNotice="";
     /** How far from the destination the route stops, in metres, when the router couldn't reach the place itself. */
     public volatile double endsShort,startsShort;
     public volatile double[] coverageGap;
@@ -674,8 +690,10 @@ public final class NavSession {
     /** The panel's width÷height when it differs from the video's and correcting it is on; 0 to draw the video as it is. */
     public float panelAspect(){refreshPrefs();return panelW>0&&panelH>0&&matchShapePref?(float)panelW/panelH:0;}
     // Both are asked for on every frame drawn for the bike display: read from the settings at most twice a second.
-    private volatile long prefsAt=-1000;private volatile boolean directionsOnlyPref,matchShapePref=true;
-    private void refreshPrefs(){long now=SystemClock.elapsedRealtime();if(now-prefsAt<500)return;prefsAt=now;android.content.SharedPreferences p=context.getSharedPreferences("ui",0);directionsOnlyPref=p.getBoolean("directionsonly",false);matchShapePref=p.getBoolean("matchshape",true);}
+    /** The bike display shows the rider's own picture instead of the map (Settings › Bike display). */
+    public boolean wallpaperMode(){refreshPrefs();return wallpaperPref;}
+    private volatile long prefsAt=-1000;private volatile boolean directionsOnlyPref,wallpaperPref,matchShapePref=true;
+    private void refreshPrefs(){long now=SystemClock.elapsedRealtime();if(now-prefsAt<500)return;prefsAt=now;android.content.SharedPreferences p=context.getSharedPreferences("ui",0);directionsOnlyPref=p.getBoolean("directionsonly",false);wallpaperPref=p.getBoolean("wallpaper",false);matchShapePref=p.getBoolean("matchshape",true);}
     /** Record what the bike reported (values ≤ 0 or null leave what is known). */
     public void screenReport(int pw,int ph,int vw,int vh,int fps,String type){
         if(pw>0&&ph>0){panelW=pw;panelH=ph;}if(vw>0&&vh>0){videoW=vw;videoH=vh;}if(fps>0)bikeFps=fps;if(type!=null&&!type.isEmpty())screenType=type;
@@ -683,6 +701,6 @@ public final class NavSession {
     private void loadScreen(android.content.SharedPreferences p){panelW=panelH=videoW=videoH=bikeFps=0;screenType="";
         String[] v=p.getString("screen","").split(",",-1);if(v.length<6)return;
         try{panelW=Integer.parseInt(v[0]);panelH=Integer.parseInt(v[1]);videoW=Integer.parseInt(v[2]);videoH=Integer.parseInt(v[3]);bikeFps=Integer.parseInt(v[4]);screenType=v[5];}catch(NumberFormatException ignored){}}
-    public void loadFit(){android.content.SharedPreferences p=context.getSharedPreferences(fitStore(),0);insetLeft=p.getFloat("left",0);insetTop=p.getFloat("top",0);insetRight=p.getFloat("right",0);insetBottom=p.getFloat("bottom",0);textScale=p.getFloat("text",1);layout=p.getString("layout","Map focus");cards(p.getString("cards",""));loadScreen(p);}
-    public void saveFit(){context.getSharedPreferences(fitStore(),0).edit().putFloat("left",insetLeft).putFloat("top",insetTop).putFloat("right",insetRight).putFloat("bottom",insetBottom).putFloat("text",textScale).putString("layout",layout).putString("cards",cards(turnCard,tripCard,arrowX,arrowY,noteX,noteY,noteScale)).apply();signal();}
+    public void loadFit(){android.content.SharedPreferences p=context.getSharedPreferences(fitStore(),0);insetLeft=p.getFloat("left",0);insetTop=p.getFloat("top",0);insetRight=p.getFloat("right",0);insetBottom=p.getFloat("bottom",0);textScale=p.getFloat("text",1);layout=p.getString("layout","Map focus");cards(p.getString("cards",""));hiddenItems=p.getInt("hidden",0);float[] w=Wallpaper.parse(p.getString("wall",null));wallX=w[0];wallY=w[1];wallScale=w[2];loadScreen(p);}
+    public void saveFit(){context.getSharedPreferences(fitStore(),0).edit().putFloat("left",insetLeft).putFloat("top",insetTop).putFloat("right",insetRight).putFloat("bottom",insetBottom).putFloat("text",textScale).putString("layout",layout).putString("cards",cards(turnCard,tripCard,arrowX,arrowY,noteX,noteY,noteScale)).putInt("hidden",hiddenItems).putString("wall",wallX+","+wallY+","+wallScale).apply();signal();}
 }

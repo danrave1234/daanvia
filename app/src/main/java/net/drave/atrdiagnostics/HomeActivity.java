@@ -194,6 +194,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         androidx.core.content.ContextCompat.registerReceiver(this, changes, new IntentFilter(NavSession.EVENT), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         String qr = savedQr(); if (!qr.equals(linkedQr)) { linkedQr = qr; if (!qr.isEmpty()) link.acceptQr(qr); }
         AreaStore.listen(areas); AppUpdate.listen(updates); AppUpdate.check(this, true);
+        net.execute(() -> Closures.refresh(this));
         // The first time something Daanvia needs is missing, the checklist opens and asks for it all on one screen; the
         // questions below then wait for the next start, so nothing pops up on top of it.
         boolean setup = openSetupOnce();
@@ -929,6 +930,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
                 : s.gates > 0 ? (s.gates == 1 ? "A mapped gate may be on this route." : s.gates + " mapped gates may be on this route.") + " Check access; these are not confirmed guardhouses." : "");
             if(!s.simulation&&s.startsShort>80)routeStatus.append((routeStatus.length()>0?"\n":"")+"Guidance starts on a reachable road "+Gabi.distance(s.startsShort)+" from your location. Check the way out before starting.");
         } else { routeEta.setText("—"); routeMeta.setText(""); routeStatus.setText(friendly(s.status)); }
+        if(mine && !s.simulation && !s.roadNotice.isEmpty())routeStatus.append((routeStatus.length()>0?"\n":"")+s.roadNotice);
         if(mine && s.coverageGap!=null)routeStatus.append((routeStatus.length()>0?"\n":"")+"This route leaves your downloaded detailed maps. Download the connecting areas before riding.");
         String problem = s.status;
         boolean noMap = problem.contains("Outside the installed") || problem.contains("compatible offline maps") || problem.contains("offline coverage");

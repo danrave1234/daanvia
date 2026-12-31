@@ -97,17 +97,24 @@ public final class DashboardRenderer {
         if (s.calibration) { grid(target, vw, vh); target.restore(); return; }
         // Directions only (Settings › Bike display): the cards on a plain background, no moving map. About a third of the
         // work of the full picture (measured), and only a few frames a second are needed since little moves.
-        boolean simple = s.directionsOnly() && (s.active || showcase) && !s.layoutEditing;
+        // Wallpaper: the rider's picture in place of the map. The cards come over it only for a ride.
+        Bitmap wall = s.wallpaperMode() ? Wallpaper.get(s.context) : null;
+        boolean simple = wall == null && s.directionsOnly() && (s.active || showcase) && !s.layoutEditing;
         // With no map to keep clear, the cards fill the screen: a large turn card, and the trip along the bottom.
         RectF turn = simple ? new RectF(vw * 0.04f, vh * 0.04f, vw * 0.96f, vh * 0.68f) : card(s.turnCard, vw, vh);
         RectF trip = simple ? new RectF(vw * 0.04f, vh * 0.72f, vw * 0.96f, vh * 0.96f) : card(s.tripCard, vw, vh);
-        if (simple) { target.drawColor(land()); pixelsPerSecond = 0; } else drawMap(target, vw, vh, turn, trip);
+        if (wall != null) { wallpaper(target, wall, vw, vh); pixelsPerSecond = 0; }
+        else if (simple) { target.drawColor(land()); pixelsPerSecond = 0; }
+        // A card the rider took off leaves its place to the map: the arrow needn't keep clear of it.
+        else drawMap(target, vw, vh, s.shows(s.active || staged() ? NavSession.TURN : NavSession.SPEED) ? turn : new RectF(), s.shows(NavSession.TRIP) ? trip : new RectF());
         boolean sample = staged() && !s.active;
-        if (s.active || sample) { cached(target, turnNode, turnKey(turn, sample), true, turn, sample, vw, vh); cached(target, tripNode, tripKey(trip, sample), false, trip, sample, vw, vh); }
+        if (s.active || sample) {
+            if (s.shows(NavSession.TURN)) cached(target, turnNode, turnKey(turn, sample), true, turn, sample, vw, vh);
+            if (s.shows(NavSession.TRIP)) cached(target, tripNode, tripKey(trip, sample), false, trip, sample, vw, vh);
+        }
         // No ride: connected is a free ride (the street, speed and roads ahead), unless a planned route waits to start.
-        else if (!s.shape.isEmpty() && !s.destination.isEmpty()) idle(target, turn);
-        else cruise(target, turn);
-        if (s.layoutEditing) outlines(target, turn, trip, s.arrowX * vw, s.arrowY * vh);
+        else if (wall == null && s.shows(NavSession.SPEED)) { if (!s.shape.isEmpty() && !s.destination.isEmpty()) idle(target, turn); else cruise(target, turn); }
+        if (s.layoutEditing) outlines(target, turn, trip, s.arrowX * vw, s.arrowY * vh, wall == null && s.shows(NavSession.ARROW));
         popup(target, vw, vh);
         target.restore();
     }
@@ -239,7 +246,7 @@ public final class DashboardRenderer {
         // The arrival clock as its minute number: formatting the time every frame was the costliest thing in the frame.
         return look(r) + sample + '|' + Math.max(1, Math.round(secs / 60)) + '|' + Math.round(metres / 100) + '|' + (System.currentTimeMillis() + Math.round(secs * 1000)) / 60000L;
     }
-    private String look(RectF r) { return r.left + "," + r.top + "," + r.right + "," + r.bottom + '|' + pal.night + pal.accent + '|' + s.textScale + s.layout + '|' + System.identityHashCode(black) + System.identityHashCode(bold) + '|'; }
+    private String look(RectF r) { return r.left + "," + r.top + "," + r.right + "," + r.bottom + '|' + pal.night + pal.accent + '|' + s.textScale + s.layout + s.hiddenItems + '|' + System.identityHashCode(black) + System.identityHashCode(bold) + '|'; }
     /** The landscape default cards don't suit a tall display: the turn across the top, the trip across the bottom. */
     private void portraitLayout() {
         if (!java.util.Arrays.equals(s.turnCard, NavSession.DEFAULT_TURN) || !java.util.Arrays.equals(s.tripCard, NavSession.DEFAULT_TRIP)) return;
@@ -275,12 +282,12 @@ public final class DashboardRenderer {
         float ds = 62 * k, ss = 29 * k, ts = 22 * k;
         float y = wide ? r.top + pad + ds * 0.86f : box.bottom + ds * 1.02f;
         text(c, fit(dist, textW, ds, black), x, y, ds, stale ? pal.danger : ink(), black);
-        for (String line : wrap(street, textW, ss, bold, wide ? 1 : 2)) { if (y + ss * 1.25f > r.bottom - pad * 0.5f) break; y += ss * 1.25f; text(c, line, x, y, ss, soft(), bold); }
+        if (s.shows(NavSession.STREET)) for (String line : wrap(street, textW, ss, bold, wide ? 1 : 2)) { if (y + ss * 1.25f > r.bottom - pad * 0.5f) break; y += ss * 1.25f; text(c, line, x, y, ss, soft(), bold); }
         if (then != null && y + ts * 2.1f < r.bottom - pad * 0.4f) {
             y += ts * 1.9f; text(c, "Then", x, y, ts, muted(), semi);
             p.setTextSize(ts); p.setTypeface(semi); float tx = x + p.measureText("Then") + 8 * k, is = ts * 1.35f;
             IconDrawable ni = new IconDrawable(Maneuvers.icon(thenIcon), soft()).stroke(2.4f); ni.setBounds(Math.round(tx), Math.round(y - is + 3 * k), Math.round(tx + is), Math.round(y + 3 * k)); ni.draw(c);
-            text(c, fit(then, r.right - pad - tx - is - 6 * k, ts, semi), tx + is + 6 * k, y, ts, soft(), semi);
+            if (s.shows(NavSession.STREET)) text(c, fit(then, r.right - pad - tx - is - 6 * k, ts, semi), tx + is + 6 * k, y, ts, soft(), semi);
         }
     }
 
@@ -338,7 +345,7 @@ public final class DashboardRenderer {
         p.setLetterSpacing(0.18f); text(c, "FREE RIDE", x, r.top + pad + 13 * k, 14 * k, pal.accent, black); p.setLetterSpacing(0);
         float y = r.top + pad + 13 * k;
         String road = s.street.isEmpty() ? "Riding" : s.street;
-        for (String line : wrap(road, w, 30 * k, bold, 2)) { if (y + 36 * k > r.bottom - pad) break; y += 36 * k; text(c, line, x, y, 30 * k, ink(), bold); }
+        if (s.shows(NavSession.STREET)) for (String line : wrap(road, w, 30 * k, bold, 2)) { if (y + 36 * k > r.bottom - pad) break; y += 36 * k; text(c, line, x, y, 30 * k, ink(), bold); }
         boolean stale = !s.simulation && (s.fixAt == 0 || SystemClock.elapsedRealtime() - s.fixAt > 12000);
         String speed = stale ? "GPS weak" : Gabi.speed(s.speedMetersPerSecond);
         float ss = Math.min(54 * k, r.height() * 0.24f);
@@ -360,11 +367,21 @@ public final class DashboardRenderer {
     }
 
     /** While editing: each card outlined and named, a corner handle to resize, and the arrow's spot. */
-    private void outlines(Canvas c, RectF turn, RectF trip, float ax, float ay) {
+    private void wallpaper(Canvas c, Bitmap picture, float vw, float vh) {
+        float[] at = Wallpaper.place(picture.getWidth(), picture.getHeight(), vw, vh, s.wallX, s.wallY, s.wallScale);
+        noteRect.set(at[0], at[1], at[2], at[3]);
+        // Fully opaque: the paint still carries the last text's colour, often half transparent.
+        p.setStyle(Paint.Style.FILL); p.setFilterBitmap(true); p.setColor(Color.WHITE); c.drawBitmap(picture, null, noteRect, p); p.setFilterBitmap(false);
+    }
+    private void outlines(Canvas c, RectF turn, RectF trip, float ax, float ay, boolean arrow) {
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(pal.accent); p.setPathEffect(new DashPathEffect(new float[]{12, 8}, 0));
-        c.drawRoundRect(turn, 18, 18, p); c.drawRoundRect(trip, 18, 18, p); c.drawCircle(ax, ay, 34, p); p.setPathEffect(null);
-        for (RectF r : new RectF[]{turn, trip}) { p.setStyle(Paint.Style.FILL); p.setColor(pal.accent); c.drawCircle(r.right - 4, r.bottom - 4, 11, p); p.setColor(0xFF1A1203); c.drawCircle(r.right - 4, r.bottom - 4, 4, p); }
-        label(c, "TURN", turn.left + 10, turn.top - 6); label(c, "TRIP", trip.left + 10, trip.top - 6); label(c, "ARROW", ax - 26, ay - 40);
+        List<RectF> cards = new ArrayList<>(); if (s.shows(NavSession.TURN)) cards.add(turn); if (s.shows(NavSession.TRIP)) cards.add(trip);
+        for (RectF r : cards) c.drawRoundRect(r, 18, 18, p);
+        if (arrow) c.drawCircle(ax, ay, 34, p); p.setPathEffect(null);
+        for (RectF r : cards) { p.setStyle(Paint.Style.FILL); p.setColor(pal.accent); c.drawCircle(r.right - 4, r.bottom - 4, 11, p); p.setColor(0xFF1A1203); c.drawCircle(r.right - 4, r.bottom - 4, 4, p); }
+        if (cards.contains(turn)) label(c, "TURN", turn.left + 10, turn.top - 6);
+        if (cards.contains(trip)) label(c, "TRIP", trip.left + 10, trip.top - 6);
+        if (arrow) label(c, "ARROW", ax - 26, ay - 40);
     }
     private void label(Canvas c, String t, float x, float y) {
         p.setTextSize(13); p.setTypeface(black); p.setLetterSpacing(0.1f); float tw = p.measureText(t);
@@ -578,7 +595,7 @@ public final class DashboardRenderer {
             p.setStyle(Paint.Style.FILL); p.setColor(0xFFFFFFFF); c.drawCircle(pt[0], pt[1], 15, p); p.setColor(pal.accent); c.drawCircle(pt[0], pt[1], 12, p); p.setColor(0xFF1A1203); c.drawCircle(pt[0], pt[1], 4.5f, p);
         }
         if (!route.isEmpty() && (!s.active || s.remaining < 1000)) parking(c, 0, 0, w, h, pt);
-        if (s.active || s.fixAt > 0) {
+        if (s.shows(NavSession.ARROW) && (s.active || s.fixAt > 0)) {
             screen(clat, clon, pt);
             c.save(); c.rotate(heading ? 0 : motion.bearing, pt[0], pt[1]);
             p.setStyle(Paint.Style.FILL); p.setColor(pal.night ? 0x40FFB020 : 0x30F5A300); c.drawCircle(pt[0], pt[1], 30, p);

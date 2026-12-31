@@ -24,17 +24,17 @@ final class RoadBlocks {
         c.getSharedPreferences("ui", 0).edit().putString("road_blocks", out.toString()).apply();
     }
 
-    /** Blocks less than two weeks old within {@code km} of a point, as Valhalla exclude_locations. */
-    static JSONArray near(Context c, double lat, double lon, double km) {
-        return near(read(c), System.currentTimeMillis(), lat, lon, km);
+    /** Blocks less than two weeks old that a trip could pass (Closures.nearTrip), as Valhalla exclude_locations. */
+    static JSONArray onTrip(Context c, double fromLat, double fromLon, double toLat, double toLon) {
+        return onTrip(read(c), System.currentTimeMillis(), fromLat, fromLon, toLat, toLon);
     }
-    static JSONArray near(JSONArray all, long now, double lat, double lon, double km) {
+    static JSONArray onTrip(JSONArray all, long now, double fromLat, double fromLon, double toLat, double toLon) {
         JSONArray out = new JSONArray();
         for (int i = 0; i < all.length(); i++) {
             JSONArray b = all.optJSONArray(i); if (b == null || b.length() < 3) continue;
             if (now - b.optLong(2) > KEEP_MS) continue;
             double la = b.optDouble(0), lo = b.optDouble(1);
-            if (GeoMath.distance(lat, lon, la, lo) > km * 1000) continue;
+            if (!Closures.nearTrip(la, lo, fromLat, fromLon, toLat, toLon)) continue;
             try { out.put(new JSONObject().put("lat", la).put("lon", lo)); } catch (JSONException ignored) {}
         }
         return out;

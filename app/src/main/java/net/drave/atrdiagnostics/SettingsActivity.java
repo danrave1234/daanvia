@@ -24,7 +24,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     private Gabi.Themer updateTheme, mapsTheme; private Gabi.Kit uk, mk;
     private TftPreview preview; private TextView modelText, statusText, primary, liveChip, fitNote, licenseText; private LinearLayout permissionBanner, fitControls, bikeHead, scanRow, scanHint, tftCard; private View progress; private ValueAnimator progressAnim;
     private LinearLayout updateBox; private final AppUpdate.Listener updateListener = st -> paintUpdate();
-    private TextView storageText;
+    private TextView storageText, closuresText;
     private LinearLayout mapList; private AreaStore.Catalog catalog; private String confirmRemove;
     // Download progress arrives every 256 KB; the list (which measures each area on disk) is redrawn at most twice a second.
     private long mapsPaintedAt; private final java.util.HashMap<String, Long> sizes = new java.util.HashMap<>();
@@ -104,9 +104,14 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         shapeRow.addView(switchRow("Match the bike's screen shape", "This bike's panel is a different shape from the video it asks for. On, Daanvia draws for the panel so nothing looks stretched. Turn it off if the display looks squeezed.",
             getSharedPreferences("ui", 0).getBoolean("matchshape", true), on -> { getSharedPreferences("ui", 0).edit().putBoolean("matchshape", on).apply(); s.signal(); repaintPreview(); }));
         tft.addView(shapeRow);
-        tft.addView(titled("What the bike shows while riding", "Directions only shows the next turn and your trip on a plain screen, without the moving map. The phone does about a third of the work, so it runs cooler and the battery lasts longer on long rides."));
-        boolean simple = getSharedPreferences("ui", 0).getBoolean("directionsonly", false);
-        tft.addView(k.segmented(new String[]{"Map and directions", "Directions only"}, simple ? 1 : 0, i -> { getSharedPreferences("ui", 0).edit().putBoolean("directionsonly", i == 1).apply(); s.signal(); repaintPreview(); }));
+        tft.addView(titled("What the bike shows while riding", "Directions only shows the next turn and your trip on a plain screen, without the moving map. The phone does about a third of the work, so it runs cooler and the battery lasts longer on long rides. Wallpaper shows your own picture instead of the map, with the turn and trip cards over it only during a ride."));
+        boolean simple = getSharedPreferences("ui", 0).getBoolean("directionsonly", false), wall = getSharedPreferences("ui", 0).getBoolean("wallpaper", false);
+        tft.addView(k.segmented(new String[]{"Map", "Directions only", "Wallpaper"}, wall ? 2 : simple ? 1 : 0, i -> {
+            if (i == 2 && !Wallpaper.exists(this)) { Wallpaper.choose(this, WALLPAPER); return; }
+            showOnBike(i);
+        }));
+        pictureRow = k.listRow(IconDrawable.TFT, "Choose picture", "Set its size and place in Edit display layout", null, () -> Wallpaper.choose(this, WALLPAPER));
+        pictureRow.setVisibility(wall ? View.VISIBLE : View.GONE); tft.addView(pictureRow);
         tft.addView(titled("Notifications on the bike", "While the bike display is connected, a card shows on it for a few seconds: who it’s from and the start of the message. Calls & social covers incoming calls, texts, Messenger, Facebook, Instagram, TikTok, WhatsApp, Viber, Telegram and other chat and social apps. Everything adds every other app, except silent ones, music and downloads. Needs Android’s Notification access. Nothing is saved or sent anywhere."));
         boolean notifying = RideNotifications.enabled(this) && RideNotifications.allowed(this);
         tft.addView(k.segmented(new String[]{"Off", "Calls & social", "Everything"}, !notifying ? 0 : RideNotifications.scope(this) == RideNotifications.EVERYTHING ? 2 : 1, i -> {
@@ -154,6 +159,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         maps.addView(mapsHead);
         mapList = k.column(0); maps.addView(mapList);
         storageText = k.text("", 12.5f, 500, MUTED); maps.addView(storageText);
+        closuresText = k.text("", 12.5f, 500, MUTED); maps.addView(closuresText);
         maps.addView(k.ghost("Free up space", this::freeUp));
         maps.addView(k.ghost("Download another area", () -> { startActivity(new Intent(this, HomeActivity.class).putExtra("select_area", true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)); finish(); }));
         c.addView(maps);
@@ -194,6 +200,26 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     }
 
     private void useBike(boolean on) { BikeUse.set(this, on); if (!on) permissionBanner.setVisibility(View.GONE); paint(); }
+    private static final int WALLPAPER = 32; private LinearLayout pictureRow;
+    /** What the bike display shows: 0 the map, 1 directions only, 2 the rider's picture. */
+    private void showOnBike(int i) {
+        getSharedPreferences("ui", 0).edit().putBoolean("directionsonly", i == 1).putBoolean("wallpaper", i == 2).apply();
+        pictureRow.setVisibility(i == 2 ? View.VISIBLE : View.GONE); s.signal(); repaintPreview();
+    }
+    private void wallpaperChosen(int result, Intent data) {
+        // Nothing chosen the first time: there is no picture to show, so the choice goes back to what it was.
+        if (result != RESULT_OK || data == null || data.getData() == null) { if (!Wallpaper.exists(this)) recreate(); return; }
+        Uri picture = data.getData();
+        new Thread(() -> {
+            boolean ok; try { Wallpaper.save(this, picture); ok = true; } catch (Exception e) { ok = false; }
+            boolean saved = ok; runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (saved) { showOnBike(2); return; }
+                android.widget.Toast.makeText(this, "That picture couldn’t be opened. Try another one.", android.widget.Toast.LENGTH_LONG).show();
+                if (!Wallpaper.exists(this)) recreate();
+            });
+        }, "wallpaper").start();
+    }
     /** NavSession reads these settings at most twice a second, so the preview draws again once it has the new value. */
     private void repaintPreview() { preview.postDelayed(preview::invalidate, 600); }
     private LinearLayout appsRow;
@@ -237,7 +263,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
         colorDone.setText("Set up for " + KeepAlive.colorOs() + ". Show the steps again");
     }
     protected void onStart() {
-        super.onStart(); AppUpdate.listen(updateListener); paintUpdate(); AreaStore.listen(areaListener); catalog = AreaStore.cached(this); paintMaps(); loadAreas(); refreshCatalog();
+        super.onStart(); closuresText.setText(Closures.status(this)); AppUpdate.listen(updateListener); paintUpdate(); AreaStore.listen(areaListener); catalog = AreaStore.cached(this); paintMaps(); loadAreas(); refreshCatalog();
         androidx.core.content.ContextCompat.registerReceiver(this, changes, new IntentFilter(NavSession.EVENT), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED); paint(); }
     protected void onStop() { AppUpdate.unlisten(updateListener); AreaStore.unlisten(areaListener); try { unregisterReceiver(changes); } catch (Exception ignored) {} super.onStop(); }
     protected void onDestroy() { if (fitting) cancelFit(); progressAnim.cancel(); link.detach(this); super.onDestroy(); }
@@ -465,6 +491,7 @@ public final class SettingsActivity extends Activity implements DashboardLink.Ho
     }
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == WALLPAPER) { wallpaperChosen(result, data); return; }
         if (result != RESULT_OK || data == null) return;
         if (request == 30) link.acceptQr(data.getStringExtra("qr"));
         if (request == 31 && data.getData() != null) link.decodePhoto(data.getData());
