@@ -91,24 +91,28 @@ def route(d, a, b):
     t = time.time()
     try:
         r = valhalla.Actor(cfg).route({'locations': [{'lat': a[0], 'lon': a[1]}, {'lat': b[0], 'lon': b[1]}], 'costing': 'motor_scooter', 'language': 'en-US',
-                                       'costing_options': {'motor_scooter': {'use_highways': 0, 'use_tolls': 0, 'top_speed': 80}}})
+                                       'costing_options': {'motor_scooter': SCOOTER}})
         s = r['trip']['summary']; return {'km': s['length'], 'minutes': round(s['time'] / 60, 1), 'maneuvers': len(r['trip']['legs'][0]['maneuvers']), 'ms': round((time.time() - t) * 1000)}
     except Exception as x: return {'failed': str(x)[:120]}
-cases = [  # label, area framed (minLon,minLat,maxLon,maxLat), from, to
-    ('Metro Cebu: Cebu demo', [123.60, 10.10, 124.08, 10.62], (10.3157, 123.8854), (10.2934, 123.9019)),
-    ('Metro Cebu: Cebu City to Danao (crosses lon 124.0 and lat 10.5)', [123.60, 10.10, 124.08, 10.62], (10.3157, 123.8854), (10.5203, 124.0272)),
-    ('Metro Cebu: Cebu City to Shangri-La Mactan (crosses lon 124.0)', [123.60, 10.10, 124.08, 10.62], (10.3157, 123.8854), (10.3087, 124.0190)),
-    ('Metro Manila: Megamall to Alabang (crosses lat 14.5)', [120.90, 14.35, 121.13, 14.78], (14.5850, 121.0561), (14.4235, 121.0300)),
-    ('Angeles-Clark: Angeles City Hall to Clark airport', [120.48, 15.08, 120.66, 15.28], (15.1654, 120.6081), (15.1881, 120.5482)),
-    ('One cell only: Cebu City to Danao, destination cell not downloaded', [123.80, 10.20, 123.95, 10.40], (10.3157, 123.8854), (10.5203, 124.0272)),
+# The app's request (RouteRequest.java). At 60 the router left national highways for back roads.
+SCOOTER = {'top_speed': 86, 'gate_cost': 60, 'gate_penalty': 300, 'private_access_penalty': 600}
+cases = [  # label, area framed (minLon,minLat,maxLon,maxLat), from, to, and the most km a sensible route takes (None: any)
+    ('Metro Cebu: Cebu demo', [123.60, 10.10, 124.08, 10.62], (10.3157, 123.8854), (10.2934, 123.9019), None),
+    ('Metro Cebu: Cebu City to Danao (crosses lon 124.0 and lat 10.5)', [123.60, 10.10, 124.08, 10.62], (10.3157, 123.8854), (10.5203, 124.0272), None),
+    ('Metro Cebu: Cebu City to Shangri-La Mactan (crosses lon 124.0)', [123.60, 10.10, 124.08, 10.62], (10.3157, 123.8854), (10.3087, 124.0190), None),
+    ('Metro Manila: Megamall to Alabang (crosses lat 14.5)', [120.90, 14.35, 121.13, 14.78], (14.5850, 121.0561), (14.4235, 121.0300), None),
+    ('Angeles-Clark: Angeles City Hall to Clark airport', [120.48, 15.08, 120.66, 15.28], (15.1654, 120.6081), (15.1881, 120.5482), None),
+    ('One cell only: Cebu City to Danao, destination cell not downloaded', [123.80, 10.20, 123.95, 10.40], (10.3157, 123.8854), (10.5203, 124.0272), None),
+    ('North Cebu: Sogod to Bogo stays on the highway (39.8 km, not 46.5 through Tabogon)', [123.60, 10.10, 124.08, 11.20], (10.7497, 124.0041), (11.0517, 124.0055), 42),
+    ('North Cebu: Cebu City to Bogo stays on the highway (99.3 km)', [123.60, 10.10, 124.08, 11.20], (10.3150, 123.8930), (11.0517, 124.0055), 103),
 ]
 report = []
-for label, area, a, b in cases:
+for label, area, a, b, most in cases:
     cells = [c for c in index['cells'] if touches(c, area)]; d = root / str(len(report))
     needs, counts, own = merge(cells, d)
     report.append({'case': label, 'cells': [c['id'] for c in cells], 'base': sorted(needs), 'roads_bytes': sum(c['roads_bytes'] for c in cells), 'under_app_cap_60MB': sum(c['roads_bytes'] for c in cells) <= 60 * 1024 * 1024,
-                   'download_bytes': sum(c['bytes'] for c in cells) + sum(base[n]['bytes'] for n in needs), 'merged_counts': counts, 'edges': edges(cells, own), 'route': route(d, a, b)})
+                   'download_bytes': sum(c['bytes'] for c in cells) + sum(base[n]['bytes'] for n in needs), 'merged_counts': counts, 'edges': edges(cells, own), 'route': route(d, a, b), 'most_km': most})
     shutil.rmtree(d)
 print(json.dumps({'generation': index['generation'], 'osm_timestamp': index['osm_timestamp'], 'engine': index['engine'], 'cases': report}, indent=1, ensure_ascii=False))
-bad = [r['case'] for r in report if r['edges']['missing'] or ('failed' in r['route']) != ('not downloaded' in r['case'])]  # that case must not route
+bad = [r['case'] for r in report if r['edges']['missing'] or ('failed' in r['route']) != ('not downloaded' in r['case']) or r['most_km'] and r['route'].get('km', 0) > r['most_km']]  # that case must not route
 if bad: raise SystemExit('FAILED: ' + '; '.join(bad))

@@ -1,0 +1,53 @@
+# Rebuilds the downloadable maps from the newest OpenStreetMap extract of the Philippines. Started by hand (Actions ›
+# Rebuild maps › Run workflow). It uploads the new build beside the live one and stops there: phones keep the old maps
+# until `python tools/publish_maps.py DIST switch` makes the new build live (DIST holds the areas-index.json artifact).
+name: Rebuild maps
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: maps
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the map tools
+        run: pip install pyvalhalla==3.9.0 osmium==4.3.2 shapely==2.2.0
+      - name: Download the newest extract
+        run: |
+          mkdir -p "$RUNNER_TEMP/maps" && cd "$RUNNER_TEMP/maps"
+          url=https://download.geofabrik.de/asia/philippines-latest.osm.pbf
+          curl -fsSL --retry 3 -o latest.pbf "$url"
+          test "$(curl -fsSL --retry 3 "$url.md5" | cut -d' ' -f1)" = "$(md5sum latest.pbf | cut -d' ' -f1)"
+          mv latest.pbf "philippines-$(date -u +%y%m%d).osm.pbf"
+          ls -l; df -h .
+      - name: Build the routing graph
+        run: python tools/build_country_tiles.py "$RUNNER_TEMP"/maps/philippines-*.osm.pbf "$RUNNER_TEMP/maps/tiles"
+      - name: Cut the map squares
+        run: |
+          python tools/build_grid.py "$RUNNER_TEMP"/maps/philippines-*.osm.pbf "$RUNNER_TEMP/maps/tiles" "$RUNNER_TEMP/maps/areas" --overview "$RUNNER_TEMP/maps/overview" --work "$RUNNER_TEMP/maps/work"
+          python tools/split_grid.py "$RUNNER_TEMP/maps/areas" --towns "$RUNNER_TEMP/maps/overview/towns.json"
+      - name: Check routes and square edges
+        shell: bash  # with pipefail, so a failed check isn't hidden by tee
+        run: python tools/verify_grid.py "$RUNNER_TEMP/maps/areas" --work "$RUNNER_TEMP/maps/verify" | tee "$RUNNER_TEMP/maps/verify.json"
+      - name: Upload beside the live maps
+        run: |
+          python tools/publish_maps.py "$RUNNER_TEMP/maps/areas" plan
+          python tools/publish_maps.py "$RUNNER_TEMP/maps/areas" upload
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maps-index
+          path: |
+            ${{ runner.temp }}/maps/areas/areas-index.json
+            ${{ runner.temp }}/maps/overview/
+            ${{ runner.temp }}/maps/verify.json
+          retention-days: 30

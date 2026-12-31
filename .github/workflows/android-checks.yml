@@ -18,7 +18,7 @@ jobs:
       - name: Install Android SDK components
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0' > /dev/null
       - name: Unit tests, lint and debug APK
-        run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
+        run: bash gradlew :app:testPlayDebugUnitTest :app:testSiteDebugUnitTest :app:lintPlayDebug :app:assemblePlayDebug --console=plain
       - name: Save reports
         if: always()
         uses: actions/upload-artifact@v4
