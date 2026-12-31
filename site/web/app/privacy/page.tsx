@@ -53,6 +53,10 @@ export default function Privacy() {
             <strong>The camera</strong> is used only to scan the bike’s QR code. No picture is kept.
           </li>
           <li>
+            <strong>Your wallpaper</strong> (optional). A picture you choose for the bike display is copied into the app and never sent
+            anywhere.
+          </li>
+          <li>
             <strong>Voice commands</strong> (optional). The microphone is on only after you tap Listen, for one command or 10 seconds.
             Android’s on-device speech recognizer turns it into text on the phone. Daanvia doesn’t record the sound or send it anywhere.
           </li>
@@ -74,7 +78,8 @@ export default function Privacy() {
             there. When you look for fuel or food stops, a rounded position (about 100 m) goes to overpass-api.de.
           </li>
           <li>
-            <strong>Map downloads</strong> come from the Daanvia map releases on GitHub. App updates come from Google Play.
+            <strong>Maps and road closures.</strong> Map downloads and Daanvia’s own list of closed roads and roadworks come from Daanvia’s
+            pages on GitHub. The app only downloads them; it doesn’t say where you are. App updates come from Google Play.
           </li>
           <li>
             <strong>Google Maps</strong>, only if you tap the option to search there: your search opens in Google Maps. If a Google Maps
