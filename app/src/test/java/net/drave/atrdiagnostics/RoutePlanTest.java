@@ -58,4 +58,21 @@ public class RoutePlanTest {
         JSONArray stops=new JSONArray();for(int i=0;i<3;i++)stops.put(new JSONObject().put("lat",10+i*.01).put("lon",123));
         assertEquals(0,RouteRequest.through(stops,true).getInt("alternates"));
     }
+    @Test public void highwaysAreNotShunnedAndTimesKeepTheRidersPace()throws Exception{
+        JSONObject scooter=RouteRequest.between(10.7,124,11,124,false).getJSONObject("costing_options").getJSONObject("motor_scooter");
+        assertEquals(86,scooter.getInt("top_speed"));
+        assertEquals("10 km of highway at 86 km/h is ridden at 60",600,RoutePlan.paced(419,10),0.001);
+        assertEquals("a slow road keeps the router's time",900,RoutePlan.paced(900,10),0.001);
+        assertEquals("a turn without length keeps its time",12,RoutePlan.paced(12,0),0);
+    }
+    @Test public void routeAndStepTimesAreBothPaced()throws Exception{
+        JSONObject fast=response(line(10,123,10.01,123,10.02,123),"Cebu North Road",30);  // 1 km in 30 s: 120 km/h
+        fast.getJSONObject("trip").getJSONObject("summary").put("time",35);  // 5 s the router counts outside the steps
+        RoutePlan p=RoutePlan.options(fast).get(0);
+        assertEquals(60,p.maneuvers.getJSONObject(0).getDouble("time"),0.001);assertEquals(65,p.seconds,0.001);
+    }
+    @Test public void onlyTheStartIsWidened()throws Exception{
+        JSONArray at=RouteRequest.startingWithin(RouteRequest.between(10.3157,123.893,11.0517,124.0055,false),100).getJSONArray("locations");
+        assertEquals(100,at.getJSONObject(0).getInt("radius"));assertFalse(at.getJSONObject(1).has("radius"));
+    }
 }

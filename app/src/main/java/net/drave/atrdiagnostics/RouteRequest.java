@@ -11,6 +11,16 @@ import org.json.JSONObject;
  */
 final class RouteRequest {
     private RouteRequest() {}
+    /** km/h a scooter is taken to ride at most on open road; route times use it (RoutePlan.paced). */
+    static final int PACE = 60;
+    /**
+     * The top speed the router is told, which is not the rider's: Valhalla's scooter profile, made for 45 km/h mopeds,
+     * shuns roads faster than this. National highways are mapped at 90, so at 60 they counted as 2.5 times their length
+     * and long trips left them for back roads (Sogod to Bogo went through Tabogon, 46.5 km instead of 39.8). On 16 trips
+     * around Cebu, 85 to 87 gave the quickest routes at PACE: lower still left the highway, 90 took a 154 km loop from
+     * Cebu City to Daanbantayan instead of 127.
+     */
+    static final int TOP_SPEED = 86;
 
     static JSONObject between(double fromLat, double fromLon, double toLat, double toLon,
                               boolean alternatives) throws JSONException {
@@ -23,13 +33,19 @@ final class RouteRequest {
     static JSONObject through(JSONArray locations, boolean alternatives) throws JSONException { return through(locations, alternatives, false); }
 
     static JSONObject through(JSONArray locations, boolean alternatives, boolean anyAccess) throws JSONException {
-        JSONObject scooter = new JSONObject().put("top_speed", 60).put("gate_cost", 60)
+        JSONObject scooter = new JSONObject().put("top_speed", TOP_SPEED).put("gate_cost", 60)
             .put("gate_penalty", 300).put("private_access_penalty", 600);
         if (anyAccess) scooter.put("ignore_access", true);
         return new JSONObject().put("locations", locations).put("costing", "motor_scooter")
             .put("units", "kilometers").put("language", "en-US")
             .put("alternates", alternatives && locations.length() == 2 ? 2 : 0)
             .put("costing_options", new JSONObject().put("motor_scooter", scooter));
+    }
+
+    /** Lets the route leave from any road within {@code meters} of the start, not only the closest one. */
+    static JSONObject startingWithin(JSONObject request, int meters) throws JSONException {
+        request.getJSONArray("locations").getJSONObject(0).put("radius", meters);
+        return request;
     }
 
     /**

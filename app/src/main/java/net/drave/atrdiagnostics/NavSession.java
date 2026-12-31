@@ -364,7 +364,7 @@ public final class NavSession {
                 tripStops=Collections.unmodifiableList(stops);passedStops=0;routeChoices=options;routeGates=counts;selectedRoute=0;lastFellBack=fellBack;lastPrivate=usedPrivate;applyRoute(options.get(0),counts[0]);}
             message((simulation?"SIMULATION · ":"Offline route ready · ")+destination);
         // A failed reroute keeps the old route, so guidance goes on and the next reroute is tried 12 s later.
-        }catch(Throwable e){boolean riding;synchronized(this){if(token!=requestId)return;riding=active&&shape.size()>1;if(!riding){shape=Collections.emptyList();routeChoices=Collections.emptyList();}}message(riding?"Couldn't find a new route here · keeping the last one":"No offline route: "+e.getMessage());}finally{synchronized(this){if(token==requestId)routing=false;}if(again)route();signal();}});
+        }catch(Throwable e){android.util.Log.w("Daanvia","No offline route",e);boolean riding;synchronized(this){if(token!=requestId)return;riding=active&&shape.size()>1;if(!riding){shape=Collections.emptyList();routeChoices=Collections.emptyList();}}message(riding?"Couldn't find a new route here · keeping the last one":"No offline route: "+e.getMessage());}finally{synchronized(this){if(token==requestId)routing=false;}if(again)route();signal();}});
     }
     /**
      * Marks the turns that go up onto an overpass or down into an underpass ("structure" in the maneuver), from the road
@@ -441,6 +441,8 @@ public final class NavSession {
     }
     private JSONObject routeBetween(Region region,double a,double b,double c,double d)throws Exception{
         return avoiding(region,RouteRequest.between(a,b,c,d,!active),a,b);}
+    private JSONObject leavingNear(Region region,double a,double b,double c,double d)throws Exception{
+        return avoiding(region,RouteRequest.startingWithin(RouteRequest.between(a,b,c,d,!active),100),a,b);}
     /**
      * Runs a route request keeping away from roads the rider marked blocked (RoadBlocks) and, mid-ride, leaving the way the
      * rider is heading. Whatever can't work is dropped in this order: the heading first, then the blocks (a block right at
@@ -504,8 +506,12 @@ public final class NavSession {
      * far). Access checks stay enabled for every attempt. An inaccessible endpoint never disables route access rules.
      */
     private JSONObject fallback(Region region,double a,double b,double c,double d,Throwable first)throws Throwable{
+        // The rider may be the one on a scrap of road (a parking aisle, a compound). The router finds the other roads around
+        // them itself: nearestRoads knows only the area on screen, which on a trip across two areas is the destination's.
+        try{return leavingNear(region,a,b,c,d);}catch(Throwable ignored){}
         for(double[] to:nearestRoads(c,d,4,300))try{return routeBetween(region,a,b,to[0],to[1]);}catch(Throwable ignored){}
         List<double[]> froms=nearestRoads(a,b,2,300),tos=nearestRoads(c,d,2,300);
+        for(double[] to:tos)try{return leavingNear(region,a,b,to[0],to[1]);}catch(Throwable ignored){}
         for(double[] from:froms)for(double[] to:tos)try{return routeBetween(region,from[0],from[1],to[0],to[1]);}catch(Throwable ignored){}
         for(double[] to:nearestRoads(c,d,12,1500)){if(to[2]<260)continue;try{return routeBetween(region,a,b,to[0],to[1]);}catch(Throwable ignored){}}
         // Last resort: nothing public reaches the place (a home deep inside a gated village), so ignore access rules.
