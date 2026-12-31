@@ -6,7 +6,7 @@ WORKS WITHOUT SIGNAL
 • 1,650 towns are built in, so you can find yours before any download.
 
 ROUTES FOR A 160 CC SCOOTER
-• Routes are planned on your phone and set for a scooter, so they skip expressways and toll roads.
+• Routes are planned on your phone and set for a scooter, so they avoid expressways. A route that uses a toll road says so.
 • Spoken directions before each turn, and a new route on its own if you miss one.
 • Start at a gas station or a parking lot and the first direction tells you which way to turn onto the road.
 
@@ -17,7 +17,7 @@ SEARCH THE WAY YOU SAY IT
 
 PARKING AND GATES
 • See motorcycle parking near where you're going, nearest first, with hours and rates where known.
-• Know before you go when the route passes guardhouse gates, or a place is inside a private subdivision.
+• See when a route may pass mapped gates, or when a place is inside a private subdivision.
 
 DIRECTIONS ON YOUR BIKE'S DISPLAY
 Some motorcycle dashboards connect to a phone by scanning a QR code on the dashboard (the EasyConn connection). Daanvia can show its own navigation screen on those dashboards over Wi-Fi Direct: the map, the next turn and the one after it, and the time and distance left.
@@ -33,6 +33,6 @@ MADE FOR RIDING
 • Save places, or share them to Daanvia from Google Maps.
 
 PRIVACY
-No account, no ads and no tracking. Your location, routes and saved places stay on your phone. Read what Daanvia sends and why at daanvia-app.vercel.app/privacy.
+No account, no ads and no tracking. Your routes, saved places and exact location stay on your phone. With signal, online search and fuel or food stop lookups send a position rounded to about 100 m. Diagnostics and crash reports go to the developer, and you can turn them off. Read what Daanvia sends and why at daanvia-app.vercel.app/privacy.
 
 Daanvia is a navigation aid. Plan your route before you ride, and always follow the road, signs and traffic rules. Map data © OpenStreetMap contributors. Daanvia is not affiliated with any motorcycle maker or with Carbit.

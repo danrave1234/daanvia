@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { Wordmark } from '@/components/brand';
-import { REPO_URL } from '@/lib/site';
+import { CONTACT, REPO_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
   title: 'Privacy',
@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const UPDATED = '20 December 2026';
+const UPDATED = '31 December 2026';
 
 export default function Privacy() {
   return (
@@ -30,8 +30,8 @@ export default function Privacy() {
 
         <h2>In short</h2>
         <p>
-          Daanvia has no accounts, no ads and no tracking. Your location, your routes, your saved places and your bike’s pairing details
-          stay on your phone. The app only goes online for the things listed below.
+          Daanvia has no accounts, no ads and no tracking. Your exact location, your routes, your saved places and your bike’s pairing
+          details stay on your phone. The app only goes online for the things listed below, and two of them send a rounded position.
         </p>
 
         <h2>What stays on your phone</h2>
@@ -52,6 +52,10 @@ export default function Privacy() {
           <li>
             <strong>The camera</strong> is used only to scan the bike’s QR code. No picture is kept.
           </li>
+          <li>
+            <strong>Voice commands</strong> (optional). The microphone is on only after you tap Listen, for one command or 10 seconds.
+            Android’s on-device speech recognizer turns it into text on the phone. Daanvia doesn’t record the sound or send it anywhere.
+          </li>
         </ul>
 
         <h2>What goes over the internet, and when</h2>
@@ -65,20 +69,27 @@ export default function Privacy() {
             Photon by komoot, so nearby results come first.
           </li>
           <li>
-            <strong>Parking and fuel stops.</strong> With signal, Daanvia checks with OpenStreetMap’s Overpass servers that a parking lot
-            is still there, and looks up fuel stops around a rounded position.
+            <strong>Parking, fuel and food stops.</strong> When you open a parking lot with signal, Daanvia sends that lot’s map number to
+            three public servers for OpenStreetMap data (overpass-api.de, overpass.private.coffee and maps.mail.ru) to check it’s still
+            there. When you look for fuel or food stops, a rounded position (about 100 m) goes to overpass-api.de.
           </li>
           <li>
             <strong>Map downloads</strong> come from the Daanvia map releases on GitHub. App updates come from Google Play.
           </li>
           <li>
-            <strong>Google Maps</strong>, only if you tap the option to search there: your search opens in Google Maps.
+            <strong>Google Maps</strong>, only if you tap the option to search there: your search opens in Google Maps. If a Google Maps
+            link you share to Daanvia doesn’t include the place’s coordinates, Daanvia opens that link with Google to find them.
           </li>
           <li>
             <strong>Diagnostics</strong> (turn it off in Settings › Help › Send diagnostics to the developer). Every few minutes the app
             sends its connection and ride log, and a report if it crashes, with the app version, the phone model, the Android version and
             a random id made for this install. Each line is cleaned before it leaves the phone: it never includes where you are or where you’re going,
             passwords or device addresses. The log is stored on Cloudflare, used only to fix problems, and deleted after 30 days.
+          </li>
+          <li>
+            <strong>The QR code scanner</strong> is Google’s ML Kit. It reads the code on the phone and doesn’t send the picture, but Google
+            may receive details about the phone and the app, how well the scanner ran, and a random id for this install, for Google’s own
+            diagnostics.
           </li>
           <li>
             <strong>Share navigation report</strong> sends nothing by itself. It opens Android’s share sheet and you choose where it goes.
@@ -103,17 +114,19 @@ export default function Privacy() {
           <li>
             <strong>Camera</strong>: scanning the bike’s QR code.
           </li>
+          <li>
+            <strong>Microphone</strong> (optional): voice commands, as described above.
+          </li>
         </ul>
 
         <h2>This website</h2>
         <p>
-          The site has no cookies, analytics or trackers. It is hosted on Vercel, and the Download button is served by a Cloudflare
-          Worker. Both keep the usual short-lived server logs.
+          The site has no cookies, analytics or trackers. It is hosted on Vercel, which keeps the usual short-lived server logs.
         </p>
 
         <h2>Questions</h2>
         <p>
-          Open an issue on{' '}
+          Email <a href={`mailto:${CONTACT}`}>{CONTACT}</a> or open an issue on{' '}
           <a href={`${REPO_URL}/issues`} rel="noopener">
             GitHub
           </a>

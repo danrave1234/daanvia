@@ -65,8 +65,8 @@ const features: Feature[] = [
     title: 'Turn-by-turn for a 160 cc scooter, with no signal',
     body: (
       <>
-        Routes are planned on your phone by Valhalla, set for a 160 cc scooter, so they skip expressways and toll roads. Miss a turn
-        and Daanvia finds a new way on its own.
+        Routes are planned on your phone by Valhalla, set for a 160 cc scooter, so they avoid expressways. A route that uses a toll
+        road says so. Miss a turn and Daanvia finds a new way on its own.
       </>
     ),
     points: [
@@ -101,12 +101,12 @@ const features: Feature[] = [
     id: 'gates',
     icon: 'gate',
     eyebrow: 'Gated places',
-    title: 'Guardhouse ahead? You’ll know',
+    title: 'See gates before you go',
     body: (
       <>
-        Daanvia knows tens of thousands of gates. When your route passes them, the route card says so, like{' '}
-        <q>The route passes 3 guardhouse gates. Have your ID ready.</q> If a place is only reachable through a private road, it tells
-        you it’s inside a private subdivision, so you can ride to a spot outside the gate instead.
+        Daanvia knows tens of thousands of mapped gates. When your route may pass them, the route card says so, like{' '}
+        <q>3 mapped gates may be on this route.</q> If a place is only reachable through a private road, it tells you it’s inside a
+        private subdivision, so you can ride to a spot outside the gate instead.
       </>
     ),
     shot: { kind: 'image', src: media('/media/gate.webp'), alt: 'Route to Power Plant Mall with a guardhouse gate notice' },
@@ -288,9 +288,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     q: 'What does Daanvia send off my phone?',
     a: (
       <>
-        Your location, routes, saved places and bike pairing stay on the phone. With signal it fetches map tiles and online search
-        results, and it sends a diagnostics log and crash reports you can turn off. The <a href="/privacy">privacy page</a> lists
-        everything.
+        Your exact location, routes, saved places and bike pairing stay on the phone. With signal it fetches map tiles, and online
+        search and fuel or food stop lookups send a position rounded to about 100 m. It also sends a diagnostics log and crash
+        reports, which you can turn off. The <a href="/privacy">privacy page</a> lists everything.
       </>
     ),
   },

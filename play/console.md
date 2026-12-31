@@ -71,17 +71,27 @@ declared.
 
 | Data type | Collected | Shared | Optional | Purpose | Why |
 | --- | --- | --- | --- | --- | --- |
-| Approximate location | Yes | Yes | No | App functionality | A position rounded to about 100 m goes to Photon (online search) and OpenStreetMap's Overpass servers (fuel stops, parking checks), only with signal |
+| Approximate location | Yes | Yes | No | App functionality | A position rounded to about 100 m goes to Photon (online search) and overpass-api.de (fuel and food stops), only with signal |
 | In-app search history | Yes | Yes | No | App functionality | Words typed into search go to Photon when the phone has signal |
-| Diagnostics (App info and performance) | Yes | No | Yes | Analytics | The connection and ride log, every few minutes; Settings › Help can turn it off; kept 30 days |
-| Device or other IDs | Yes | No | Yes | Analytics | A random id made for this install, sent with the log |
+| Crash logs (App info and performance) | Yes | No | Yes | Analytics | The error and its code trace, sent with the log when the app crashes; the same switch turns it off; kept 30 days |
+| Diagnostics (App info and performance) | Yes | No | Yes | Analytics | The connection and ride log, every few minutes; Settings › Help can turn it off; kept 30 days. Also the QR scanner's own diagnostics (below) |
+| Device or other IDs | Yes | No | Yes | Analytics | A random id made for this install, sent with the log. Also the QR scanner's own per-install id (below) |
+
+Crash logs were missing from this table until 2026-12-31; tick them on the form before sending the app for review.
 
 - Data is encrypted in transit: **Yes** (HTTPS only; the app refuses plain HTTP).
 - Accounts: "My app does not allow users to create an account", and no outside logins.
 - Deletion requests: **"No, but user data is automatically deleted within 90 days"**. Logs are deleted after 30
   days, and riders can turn diagnostics off.
-- Every type above is "not processed ephemerally". Location and search history are required; diagnostics and the
-  install id are optional (Settings › Help turns them off).
+- Every type above is "not processed ephemerally". Location and search history are required; crash logs, diagnostics
+  and the install id are optional (Settings › Help turns them off).
+- The QR scanner is Google's bundled ML Kit barcode library. Google says it sends device and app information,
+  performance figures and a per-install id for its own diagnostics, encrypted and not passed to third parties
+  (https://developers.google.com/ml-kit/android-data-disclosure). The app's switch doesn't cover it, but it's still
+  optional: only a rider who scans a bike's QR code uses the scanner.
+- Opening a parking lot sends that lot's OpenStreetMap number, not a position, to three Overpass servers
+  (overpass-api.de, overpass.private.coffee, maps.mail.ru). A shared Google Maps link without coordinates is opened
+  with Google once to find them. Neither is a declared data type; the privacy page covers both.
 - With signal, map tiles come from OpenFreeMap. The tile requests show which area is on screen but carry nothing the
   app adds, so they aren't declared above; the privacy page mentions them.
 
@@ -146,6 +156,32 @@ the rider is sent to Android's Notification access screen; the app shows one.
    tester first, since it isn't documented whether codes work inside a closed test. If they don't, testers buy for
    ₱99 and you refund them from Order management.
 3. **Production.**
+
+Closed track "Closed testing - Alpha", set up 2026-12-21 and saved (it waits in Publishing overview):
+
+- Countries: Philippines only.
+- Testers: the email list "Daanvia internal" (only you) for now. Email lists and Google Groups are either/or on a
+  track, so riders go into a second email list, or the track switches to a Google Group.
+- Feedback: the public support email.
+- Release 1.0.1 (87): saved 2026-12-21, "Not yet sent for review". Play won't save a draft until it has a bundle,
+  so the bundle goes in on the release page. Its only warning is that the bundle has native code without debug
+  symbols, which is a recommendation. Release notes (the same on internal testing):
+
+  ```
+  <en-US>
+  • With the screen off, the ride notification shows the next turn.
+  • A ride resumed after the app was closed waits for the roads and a GPS fix before routing.
+  • The area picker no longer closes by itself after a download, and the search bar always comes back.
+  • Problems during a ride (location off, a failed reroute, no voice) show as a notice.
+  • Get ready to ride can install an offline English voice.
+  • Settings links the privacy policy and support email.
+  </en-US>
+  ```
+
+Internal testing: 1.0.1 (87) published 2026-12-21 to "Daanvia internal" (not reviewed), replacing 1.0.0 (86).
+Internal releases skip review: the button is "Save and publish", and it goes live to the internal testers at once.
+Testers join and install from https://play.google.com/apps/internaltest/4701676954372761727 while signed in with a
+Gmail on the list.
 
 The website APK (`./gradlew assembleSiteRelease`, "Daanvia Beta") is a private download for you, testers and phones
 without Play: since 2026-12-20 it is served only from the download Worker's secret link (in
