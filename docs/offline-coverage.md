@@ -114,3 +114,17 @@ One directory per pack, named by its id.
 3. `tools/build_pack_tiles.py --clipped DIR` builds a graph per pack; `--country PBF` builds the country graph and carves it.
    - It needs Linux/WSL with `pyvalhalla==3.9.0` and `shapely`.
    - The work directory must be on the Linux filesystem: `valhalla_build_tiles` crashes on `/mnt/<drive>`.
+
+## Rebuilding the maps
+
+The live maps are rebuilt on GitHub, not on a PC:
+
+1. GitHub › Actions › **Rebuild maps** › Run workflow. It takes Geofabrik's newest extract, builds the country graph
+   (`tools/build_country_tiles.py`) and the map squares, checks routes with the app's own request, and uploads the build
+   as `maps-<generation>` beside the live one. Phones still use the old maps.
+2. Download the run's `maps-index` artifact and try the new build on an emulator.
+3. `python tools/publish_maps.py DIST switch` makes it live, where DIST holds the artifact's `areas-index.json`. Phones
+   then offer "New map data for …" the next time Daanvia is opened with signal.
+4. `python tools/publish_maps.py DIST cleanup` lists builds that can go; add `--yes` to delete them.
+
+Roads that are closed or under repair don't need a rebuild: see `closures/README.md`.
