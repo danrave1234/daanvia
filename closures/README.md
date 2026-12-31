@@ -15,4 +15,10 @@ Each entry:
 | `source` | Who said so and when |
 
 Good sources: riders, DPWH road situation reports, provincial engineering offices and local news. Use `closed` only on a
-recent, first-hand or official report. `python tools/check_closures.py` checks the file; GitHub runs it on every push.
+recent, first-hand or official report.
+
+`python tools/gather_closures.py find REPORT.pdf --notes` reads an official report and lists what may belong here, with its
+place on the road; `approve` adds one entry after you have checked it. How, and which sources may be used:
+`docs/data-sources.md`.
+
+`python tools/check_closures.py` checks the file; GitHub runs it on every push.

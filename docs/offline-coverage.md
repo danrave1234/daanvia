@@ -121,10 +121,12 @@ The live maps are rebuilt on GitHub, not on a PC:
 
 1. GitHub › Actions › **Rebuild maps** › Run workflow. It takes Geofabrik's newest extract, builds the country graph
    (`tools/build_country_tiles.py`) and the map squares, checks routes with the app's own request, and uploads the build
-   as `maps-<generation>` beside the live one. Phones still use the old maps.
+   as `maps-<generation>` beside the live one. That takes about 20 minutes. Phones still use the old maps.
 2. Download the run's `maps-index` artifact and try the new build on an emulator.
 3. `python tools/publish_maps.py DIST switch` makes it live, where DIST holds the artifact's `areas-index.json`. Phones
-   then offer "New map data for …" the next time Daanvia is opened with signal.
+   then offer "New map data for …" the next time Daanvia is opened with signal. GitHub may give out the old index for some
+   minutes more. Copy the artifact's `overview/` files to `app/src/main/assets/overview/` for the next app version.
 4. `python tools/publish_maps.py DIST cleanup` lists builds that can go; add `--yes` to delete them.
 
-Roads that are closed or under repair don't need a rebuild: see `closures/README.md`.
+Roads that are closed or under repair don't need a rebuild: see `closures/README.md`. Where else road data can come from:
+`docs/data-sources.md`.
