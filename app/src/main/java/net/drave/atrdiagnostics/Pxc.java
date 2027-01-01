@@ -12,6 +12,12 @@ public final class Pxc {
 
     Pxc(int command, byte[] payload) { this.command = command; this.payload = payload; }
 
+    /**
+     * Whether a message is a request from the display (0x1xxxx, even) that gets command + 1 as its answer. Newer displays
+     * wait for every answer before they ask for video, so one Daanvia doesn't know is answered too, with nothing in it.
+     */
+    static boolean wantsAnswer(int command) { return command >>> 16 == 1 && (command & 1) == 0; }
+
     public String text() { return new String(payload, StandardCharsets.UTF_8); }
 
     public static byte[] encode(int command, String body) { return encode(command, body.getBytes(StandardCharsets.UTF_8)); }

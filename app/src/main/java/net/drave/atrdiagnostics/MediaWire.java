@@ -13,6 +13,8 @@ public final class MediaWire {
         int cmd=b.getShort()&65535,length=b.getShort()&65535,token=b.getInt();
         byte[] body=new byte[length];in.readFully(body);return new MediaWire(cmd,token,body);
     }
+    /** A message on the video channel Daanvia doesn't know but can answer with command + 1: even and small, as all known ones are. */
+    boolean wantsAnswer() {return command>0&&command<0x1000&&(command&1)==0;}
     public static byte[] encode(int command,int token,byte[] body) {
         if(body.length>65535)throw new IllegalArgumentException("Media control message too large");
         return ByteBuffer.allocate(8+body.length).order(ByteOrder.LITTLE_ENDIAN).putShort((short)command).putShort((short)body.length).putInt(token).put(body).array();

@@ -23,12 +23,8 @@ public final class StreamService extends Service {
     public static volatile boolean mirroring;
     private boolean userStop;
     public static final String EVENT="net.drave.atrdiagnostics.STREAM_EVENT";
-    /*
-     * The app the bike is told it is talking to. The QJ dashboard showed its own turn-arrow screen in Chinese and never kept
-     * the time Daanvia gave it, while for Carbit Ride (net.easyconn.easyride.wws, its worldwide edition, version 2.4 = 47)
-     * it does both. So Daanvia introduces itself the same way; only what the bike reads changes.
-     */
-    private static final String PACKAGE="net.easyconn.easyride.wws";private static final int PACKAGE_VERSION=47;
+    /** The app this bike is told it is talking to: the one that got past its first hello (setup). */
+    private volatile BikeApp app=BikeApp.CARBIT;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService workers=Executors.newCachedThreadPool();  // threads only while there is work; idle ones end after a minute
     private static java.security.KeyPair sharedIdentity;
@@ -167,6 +163,7 @@ public final class StreamService extends Service {
             // times over 40 s, each one a full restart and a false "keeps dropping"). So the first hello is tried again,
             // once a second, on the same session.
             long tryUntil=System.currentTimeMillis()+40000;boolean waited=false;
+            SharedPreferences bike=getSharedPreferences("saved-bike",0);Iterator<BikeApp> names=BikeApp.order(ssid(bike),bike.getString("app","")).iterator();app=names.next();
             while(true)try(Socket probe=new Socket()) {
                 if(!track(probe))return;if(network!=null)network.bindSocket(probe);
                 probe.bind(new InetSocketAddress(local,0));
@@ -178,14 +175,20 @@ public final class StreamService extends Service {
                     Thread.sleep(1000);continue;
                 }
                 probe.setSoTimeout(4000);
-                probe.getOutputStream().write(Pxc.encode(Pxc.PROBE,new JSONObject().put("phoneType","Android").put("packageName",PACKAGE).toString()));
-                Pxc reply=Pxc.read(probe.getInputStream());
-                if(reply.command!=Pxc.ACK||!new JSONObject(reply.text()).optBoolean("status",false))throw new IOException("Dashboard rejected this app’s session probe");
-                log("Stream session probe accepted. Waiting for capability/media negotiation.");
-                sockets.remove(probe);break;
+                probe.getOutputStream().write(app.hello());
+                boolean in=BikeApp.letIn(Pxc.read(probe.getInputStream()));sockets.remove(probe);
+                if(!in){
+                    log("The dashboard turned away the app name "+app.id+".");
+                    if(!names.hasNext())throw new IOException("Dashboard rejected this app’s session probe");
+                    app=names.next();continue;
+                }
+                if(!app.id.equals(bike.getString("app","")))bike.edit().putString("app",app.id).apply();
+                log("Stream session probe accepted as "+app.id+". Waiting for capability/media negotiation.");break;
             }
         }catch(Exception e){if(running){log("Stream setup failed: "+e.getClass().getSimpleName()+" "+e.getMessage());stopSelf();}}
     }
+    /** The saved bike's Wi-Fi name; "" when its QR can't be read. */
+    private static String ssid(SharedPreferences bike){try{return QrProfile.parse(bike.getString("qr","")).ssid;}catch(Exception e){return "";}}
     private boolean track(Closeable socket)throws IOException {
         synchronized(sockets){if(!running){socket.close();return false;}sockets.add(socket);return true;}
     }
@@ -204,7 +207,7 @@ public final class StreamService extends Service {
         ControlKeepalive keepalive=null;controlChannels.incrementAndGet();lastControlAt=System.currentTimeMillis();
         // The first time the dashboard sends each kind of request its contents go in the log (identity fields redacted),
         // with the phone's clock, so a shared report shows what the dashboard asks for, e.g. if it expects the time.
-        Set<Integer> shown=new HashSet<>();
+        Set<Integer> shown=new HashSet<>(),unknown=new HashSet<>();
         log("Control channel open. Phone time "+clock()+".");
         try {
         while(running) {
@@ -238,8 +241,8 @@ public final class StreamService extends Service {
                 syncLogged=false;
                 JSONObject phone=new JSONObject().put("pxcVersion","1.0.2").put("phoneUUID",phoneId())
                     .put("phoneBrand",Build.BRAND).put("phoneModel",Build.MODEL).put("phoneOsVersion",String.valueOf(Build.VERSION.SDK_INT)).put("phoneOs","Android")
-                    .put("package",PACKAGE).put("versionCode",PACKAGE_VERSION).put("token",0).put("pubkey",Base64.encodeToString(identity.getPublic().getEncoded(),Base64.NO_WRAP))
-                    .put("encryptedHUID",signed).put("bluetoothName",phoneName()).put("supportH264IFrame",true).put("supportFunction",bike.optLong("supportFunction",0)).put("appVersionFingerPrint","V:2.4(47)-eee8ab8d1-ONLINE")
+                    .put("package",app.id).put("versionCode",app.version).put("token",0).put("pubkey",Base64.encodeToString(identity.getPublic().getEncoded(),Base64.NO_WRAP))
+                    .put("encryptedHUID",signed).put("bluetoothName",phoneName()).put("supportH264IFrame",true).put("supportFunction",bike.optLong("supportFunction",0)).put("appVersionFingerPrint",app.build)
                     // Carbit Ride adds the dashboard's voice engine back to it; it gave the bike the same id on every connection too.
                     .put("speechEngineType",bike.optInt("supportSpeechEngine",2));
                 out.write(Pxc.encode(0x10011,phone.toString()));log("Exchanged client capabilities using this app’s own generated session identity.");
@@ -254,7 +257,7 @@ public final class StreamService extends Service {
                 final String approved=new JSONObject().put("isOk",true).put("errCode",0).put("errMsg","").put("id",request.optString("sn"))
                     // Carbit Ride puts its server's settings here, which come back empty for this bike (its log of 11 Nov); Daanvia
                     // used to echo the bike's own "easy_conn" back as if it were settings.
-                    .put("client_set","").toString();
+                    .put("client_set",app.echoesClientSet?request.optString("client_set"):"").toString();
                 sendOnData(0x201c0,approved,0,"the answer to the dashboard's licence check");
             } else if(f.command==0x201c1)log("Dashboard acknowledged the client session check.");
             // The dashboard asks the phone for the time; an empty answer left its clock counting up from 00:00 (see DashClock).
@@ -290,7 +293,10 @@ public final class StreamService extends Service {
                 // The bike's weather question, every 2 s: Carbit Ride answers with nothing, and so does Daanvia. Logged once.
                 out.write(Pxc.encode(f.command+1,""));
                 if(!weatherLogged){weatherLogged=true;log("Answering the dashboard's weather question with nothing, as Carbit Ride does (it asks every 2 s).");}
-            } else log("Unimplemented control command 0x"+Integer.toHexString(f.command)+"; payload length="+f.payload.length+"; no guessed reply sent.");
+            } else if(Pxc.wantsAnswer(f.command)) {
+                out.write(Pxc.encode(f.command+1,""));
+                if(unknown.add(f.command))log("Unknown request 0x"+Integer.toHexString(f.command)+" answered with nothing in it; payload length="+f.payload.length+".");
+            } else if(unknown.add(f.command))log("Unimplemented control command 0x"+Integer.toHexString(f.command)+"; payload length="+f.payload.length+"; no guessed reply sent.");
             out.flush();
         }
         } finally {controlChannels.decrementAndGet();if(keepalive!=null)keepalive.close();log("Control channel closed. Phone time "+clock()+".");}
@@ -341,7 +347,7 @@ public final class StreamService extends Service {
         // The bike asks for video again: it is back on the map.
         if(ownScreen&&frames>0)log("The bike is back on the map.");else if(mapAsks>0&&frames==0&&!mapAnswered){mapAnswered=true;log("The bike went back to the map "+(System.currentTimeMillis()-mapAskedAt)/1000+" s after Daanvia asked.");}
         ownScreen=false;riderChoseArrows=false;lastFrameAt=System.currentTimeMillis();
-        InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();
+        InputStream in=s.getInputStream();OutputStream out=s.getOutputStream();Set<Integer> unknown=new HashSet<>();
         while(running) {
             MediaWire f=MediaWire.read(in);
             switch(f.command) {
@@ -375,7 +381,11 @@ public final class StreamService extends Service {
                     if(frames==1||frames%1800==0)event("frames","Sent "+frames+" H.264 frames ("+bytes+" bytes) in response to dashboard pulls. Rendering is not automatically verified.");
                     break;
                 }
-                default:throw new IOException("Unsupported media command "+f.command);
+                // One unknown message, such as a touch on the display, used to end the picture.
+                default:
+                    if(!f.wantsAnswer())throw new IOException("Unsupported media command "+f.command);
+                    out.write(MediaWire.encode(f.command+1,f.token,new byte[0]));
+                    if(unknown.add(f.command))log("Unknown request "+f.command+" on the video channel answered with nothing in it; "+f.body.length+" bytes.");
             }
             out.flush();
         }

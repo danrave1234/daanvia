@@ -390,7 +390,7 @@ public final class DashboardLink {
             SSID = profile.ssid; MAC = profile.mac; password = profile.password; model = profile.model; qrAction = profile.action;
             android.content.SharedPreferences bike = context.getSharedPreferences("saved-bike", 0);
             // A different bike hasn't approved its Wi-Fi network yet.
-            if (!raw.equals(bike.getString("qr", ""))) bike.edit().putString("qr", raw).remove("ap_ok").apply(); NavSession.get(context).loadFit();
+            if (!raw.equals(bike.getString("qr", ""))) bike.edit().putString("qr", raw).remove("ap_ok").remove("app").apply(); NavSession.get(context).loadFit();
             profileReady = true;
             log("QR decoded. Dashboard network: " + SSID + "; security: " + profile.security + "; model: " + model + "; connection flag: " + qrAction + ". Password is hidden.");
             label("QR decoded • tap Test connection");
@@ -688,21 +688,20 @@ public final class DashboardLink {
             listeners = CallbackPorts.open(local, 10922, 10921, 10920);
             sockets.addAll(listeners);
             if (!running || g != generation) return;
-            log("Callback listeners ready on dashboard interface. Sending one PXC identification probe with this app’s own package identity.");
+            log("Callback listeners ready on dashboard interface. Sending a PXC identification probe.");
             label("Testing identification handshake…");
-            try (Socket s = new Socket()) {
+            String took = context.getSharedPreferences("saved-bike", 0).getString("app", "");
+            for (BikeApp app : BikeApp.order(SSID, took)) try (Socket s = new Socket()) {
                 sockets.add(s); if (network != null) network.bindSocket(s);
                 s.bind(new InetSocketAddress(local, 0)); s.connect(new InetSocketAddress(host, port), 2500); s.setSoTimeout(3500);
                 if (!running || g != generation) return;
                 log("TCP endpoint reachable. This alone does not confirm compatibility.");
-                s.getOutputStream().write(Pxc.encode(Pxc.PROBE, "{\"phoneType\":\"Android\",\"packageName\":\"net.drave.atrdiagnostics\"}"));
-                Pxc reply = Pxc.read(s.getInputStream());
-                if (reply.command != Pxc.ACK) { log("Unexpected PXC reply command: " + Integer.toHexString(reply.command) + ". Protocol exchange incomplete."); return; }
-                JSONObject body = new JSONObject(reply.text());
-                if (!body.optBoolean("status", false)) { log("PXC identification probe REJECTED. App identity, authorization or protocol differences may be responsible; inconclusive for replacement."); label("Probe rejected • share report"); return; }
+                s.getOutputStream().write(app.hello());
+                if (!BikeApp.letIn(Pxc.read(s.getInputStream()))) { log("PXC identification probe REJECTED for the app name " + app.id + "."); continue; }
                 accepted = true; identificationAccepted = true;
-                log("PXC identification probe ACCEPTED. Waiting briefly for dashboard CLIENT_INFO."); label("Probe accepted • reading capabilities…");
+                log("PXC identification probe ACCEPTED as " + app.id + ". Waiting briefly for dashboard CLIENT_INFO."); label("Probe accepted • reading capabilities…"); break;
             }
+            if (!accepted) { log("No app name was accepted. Authorization or protocol differences may be responsible; inconclusive for replacement."); label("Probe rejected • share report"); return; }
             long until = System.currentTimeMillis() + 10000;
             ServerSocket control = listeners.get(0);
             while (running && g == generation && System.currentTimeMillis() < until) {
