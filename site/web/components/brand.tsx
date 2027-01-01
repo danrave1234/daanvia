@@ -79,6 +79,25 @@ const paths: Record<string, React.ReactNode> = {
     </>
   ),
   moon: <path d="M19 14.5A7.5 7.5 0 1 1 9.5 5a6 6 0 0 0 9.5 9.5z" />,
+  picture: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3.5 17 5-5 3.5 3.5 3-3 5.5 5" />
+      <circle cx="15.5" cy="9" r="1.4" />
+    </>
+  ),
+  phone: (
+    <>
+      <rect x="7" y="2.5" width="10" height="19" rx="2.2" />
+      <path d="M10.5 18.5h3" />
+    </>
+  ),
+  blocked: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M7.5 12h9" />
+    </>
+  ),
   mirror: (
     <>
       <rect x="3" y="6" width="11" height="8" rx="1.5" />

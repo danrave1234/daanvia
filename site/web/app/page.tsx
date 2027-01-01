@@ -138,6 +138,28 @@ const bike: Feature[] = [
     frame: 'tft',
   },
   {
+    id: 'wallpaper',
+    icon: 'picture',
+    eyebrow: 'Wallpaper',
+    title: 'Put your own picture on the dashboard',
+    body: (
+      <>
+        Your bike, your barkada, a view from your last ride: choose any picture on your phone, and the bike display shows it instead
+        of the map. When you start a ride, the next turn and your trip show over it.
+      </>
+    ),
+    points: [
+      <>
+        Settings › Display › <q>What the bike shows</q>: Map, Directions only or Wallpaper. Switch any time.
+      </>,
+      'Drag the picture to move it, and pinch or use the slider to size it. It can fill the screen or sit in a corner.',
+      'Turn the cards off for just the picture.',
+      'Daanvia keeps its own copy, so it still shows after you move or delete the original. It’s never uploaded.',
+    ],
+    shot: { kind: 'image', src: media('/media/wallpaper.webp'), alt: 'A mountain sunset as the bike display’s wallpaper, with the next turn and the trip over it' },
+    frame: 'tft',
+  },
+  {
     id: 'notify',
     icon: 'bell',
     eyebrow: 'Notifications on the bike',
@@ -171,6 +193,7 @@ const bike: Feature[] = [
       </>
     ),
     points: [
+      'Don’t need something? Tap it off: the turn card, street names, trip card, arrow or speed.',
       'The preview in Settings shows every card, so you know what the bike will show before you ride.',
       <>Fit to the screen edges: set the left, top and right edges and the bike footer, so nothing is cut off.</>,
       'Text size from 100 to 140%, or the Large turns layout.',
@@ -182,6 +205,21 @@ const bike: Feature[] = [
 ];
 
 const small: { icon: IconName; title: string; body: React.ReactNode }[] = [
+  {
+    icon: 'phone',
+    title: 'No bike display? No problem',
+    body: 'Choose Phone only and Daanvia is a normal motorcycle GPS that never looks for a bike. You can add a bike display later in Settings.',
+  },
+  {
+    icon: 'blocked',
+    title: 'Road closed ahead?',
+    body: 'Tap Blocked during a ride and Daanvia finds a way around. It also steers around closures we know of, like bridges under repair.',
+  },
+  {
+    icon: 'route',
+    title: 'Trips with more than one stop',
+    body: 'Tap Edit stops to add up to 20 places on the way, put them in order, and save the trip for next time.',
+  },
   {
     icon: 'link',
     title: 'Connects by itself',
@@ -266,6 +304,14 @@ const faqs: { q: string; a: React.ReactNode }[] = [
   {
     q: 'Which bikes does it work with?',
     a: 'Dashboards that pair with an Android QR screen (the Carbit / EasyConn kind), such as the QJ Motor / ATR 160. The phone part works on its own, with or without a bike.',
+  },
+  {
+    q: 'Can I use my own picture on the bike display?',
+    a: 'Yes. In Settings › Display, set What the bike shows to Wallpaper and choose a picture. You can move and resize it, and keep or remove the turn and trip cards on top.',
+  },
+  {
+    q: 'How up to date are the maps?',
+    a: 'They’re made from OpenStreetMap, which people across the Philippines keep editing. When we publish a newer map, your downloaded areas update by themselves on Wi-Fi. A new or small road can still be missing, and live traffic isn’t included.',
   },
   {
     q: 'Which phones?',

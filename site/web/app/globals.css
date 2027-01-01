@@ -156,6 +156,9 @@ h1 { font-size: clamp(2.2rem, 7.4vw, 3.9rem); line-height: 1.04; font-weight: 80
   .feature { grid-template-columns: 1fr 1fr; gap: 64px; }
   .feature.flip .feature-copy { order: 2; }
   .feature.wide { grid-template-columns: 0.85fr 1.15fr; }
+  .feature.wide.flip { grid-template-columns: 1.15fr 0.85fr; }
+  /* Jumping to a feature stops below the header. */
+  .feature { scroll-margin-top: 110px; }
 }
 
 .bike-band { margin-top: 96px; padding-bottom: 96px; background: linear-gradient(180deg, var(--ground) 0%, var(--sea) 18%, var(--sea) 82%, var(--ground) 100%); }
