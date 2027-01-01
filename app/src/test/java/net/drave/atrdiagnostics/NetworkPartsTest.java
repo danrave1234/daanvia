@@ -59,6 +59,12 @@ public class NetworkPartsTest {
         assertTrue(r.reachable);assertTrue(r.exists);assertEquals("2026-03-04",r.edited);assertEquals("Lot",r.tags.optString("name"));
         r=LiveCheck.parse("{\"elements\":[]}");assertTrue(r.reachable);assertFalse(r.exists);
         assertFalse(LiveCheck.parse("{\"elements\":[{\"tags\":{\"amenity\":\"cafe\"}}]}").exists);}
+    @Test public void aLotFromTheRouteCardIsLookedUpByItsWholeNumber() throws Exception{
+        assertEquals("way(1537911054)",LiveCheck.element("w1537911054"));assertEquals("node(7)",LiveCheck.element("n7"));assertEquals("relation(12)",LiveCheck.element("r12"));
+        assertEquals("the number alone could be any of the three","(node(1537911054);way(1537911054);relation(1537911054);)",LiveCheck.element("1537911054"));
+        for(String id:new String[]{null,"","w","x12","w12;out","3f2a9c1d-07e4"})assertNull(id,LiveCheck.element(id));
+        LiveCheck.Result r=LiveCheck.parse("{\"elements\":[{\"type\":\"node\",\"tags\":{\"highway\":\"crossing\"}},{\"type\":\"node\"},{\"type\":\"way\",\"timestamp\":\"2026-02-03T00:00:00Z\",\"tags\":{\"amenity\":\"parking\",\"fee\":\"yes\"}}]}");
+        assertTrue(r.exists);assertEquals("yes",r.tags.optString("fee"));assertEquals("2026-02-03",r.edited);}
     @Test public void nearbyStopsSkipPrivateAndOtherKinds() throws Exception{
         String raw="{\"elements\":["
             +"{\"lat\":10.1,\"lon\":123.1,\"tags\":{\"amenity\":\"fuel\",\"name\":\"Petron\"}},"
