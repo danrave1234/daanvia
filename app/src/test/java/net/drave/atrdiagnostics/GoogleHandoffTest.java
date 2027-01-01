@@ -11,4 +11,9 @@ public class GoogleHandoffTest {
         assertFalse(SearchPanel.googleMapsLink("https://youtu.be/xyz"));
         assertFalse(SearchPanel.googleMapsLink("see you at 5"));
     }
+    @Test public void typedCoordinatesAreAPlace() {
+        assertArrayEquals(new double[]{10.3157, 123.8854}, SearchPanel.coordinates("10.3157, 123.8854"), 0);
+        assertArrayEquals(new double[]{-8, 115.5}, SearchPanel.coordinates("-8,115.5"), 0);
+        for (String no : new String[]{"", "10.3157", "10.3157,", ",", "95, 123", "10, 200", "Jollibee, Cebu", "1,2,3", "10.3157, 123.8854 Cebu"}) assertNull(no, SearchPanel.coordinates(no));
+    }
 }

@@ -33,4 +33,19 @@ public class TurnCardTest {
     @Test public void speedRoundsToWholeKilometresPerHour() {
         assertEquals("0 km/h", Gabi.speed(0)); assertEquals("36 km/h", Gabi.speed(10)); assertEquals("43 km/h", Gabi.speed(11.9f));
     }
+    @Test public void everyStopOfATripIsCalledByItsName() throws Exception {
+        JSONArray m = new JSONArray("[{\"type\":1,\"leg\":0,\"instruction\":\"Head north\"},"
+            + "{\"type\":4,\"leg\":0,\"instruction\":\"You have arrived at your destination.\",\"verbal_pre_transition_instruction\":\"You have arrived at your destination.\"},"
+            + "{\"type\":1,\"leg\":1,\"instruction\":\"Head east\"},"
+            + "{\"type\":5,\"leg\":1,\"instruction\":\"Your destination is on the right.\"}]");
+        Maneuvers.nameStops(m, java.util.Arrays.asList(new TripStop("Danao", 10.52, 124.02), new TripStop("Cash $1 & Carry", 11.04, 124)));
+        assertEquals("Danao", TurnCard.thenLabel(m.getJSONObject(1), "Trip to Bogo City"));
+        assertEquals("You have arrived at Danao.", m.getJSONObject(1).getString("verbal_pre_transition_instruction"));
+        assertEquals("Danao", TurnCard.of(m, 1, "You have arrived at Danao.", "Trip to Bogo City").street);
+        assertEquals("Cash $1 & Carry is on the right.", m.getJSONObject(3).getString("instruction"));
+        assertEquals("Head north", m.getJSONObject(0).getString("instruction"));
+    }
+    @Test public void aRideToOnePlaceKeepsTheRoutersWords() throws Exception {
+        JSONArray m = new JSONArray(ROUTE); Maneuvers.nameStops(m, java.util.Collections.emptyList()); assertEquals(new JSONArray(ROUTE).toString(), m.toString());
+    }
 }

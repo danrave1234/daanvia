@@ -219,7 +219,7 @@ const small: { icon: IconName; title: string; body: React.ReactNode }[] = [
   {
     icon: 'route',
     title: 'Trips with more than one stop',
-    body: 'Tap Edit stops to add up to 20 places on the way, put them in order, and save the trip for next time.',
+    body: 'See the whole trip’s time and distance, and when you’ll reach each stop. Add up to 20, drag them into order, and save the trip for next time.',
   },
   {
     icon: 'link',

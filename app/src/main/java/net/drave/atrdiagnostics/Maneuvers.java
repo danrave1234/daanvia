@@ -43,10 +43,25 @@ public final class Maneuvers {
     /** That road, or the maneuver's own instruction when it has no name; {@code fallback} for no maneuver at all. */
     public static String streetOf(org.json.JSONObject m, String fallback) {
         if (m == null) return fallback;
+        String place = m.optString("place"); if (!place.isEmpty()) return place;
         String road = road(m); if (!road.isEmpty()) return road;
         // Valhalla's instruction is a sentence ("Turn left."): on a card it reads better without the full stop.
         String said = m.optString("instruction", fallback);
         return said.endsWith(".") ? said.substring(0, said.length() - 1) : said;
+    }
+    static boolean arrival(org.json.JSONObject m) { int t = m.optInt("type"); return t >= 4 && t <= 6; }
+    /**
+     * In a trip the router calls every stop "your destination": each arrival gets its own stop's name ("place" in the
+     * maneuver), on the cards and in what the voice says.
+     */
+    static void nameStops(org.json.JSONArray maneuvers, java.util.List<TripStop> stops) throws org.json.JSONException {
+        for (int i = 0; i < maneuvers.length(); i++) {
+            org.json.JSONObject m = maneuvers.getJSONObject(i); int leg = m.optInt("leg", -1);
+            if (!arrival(m) || leg < 0 || leg >= stops.size()) continue;
+            String place = stops.get(leg).name; m.put("place", place);
+            for (String said : new String[]{"instruction", "verbal_pre_transition_instruction", "verbal_transition_alert_instruction", "verbal_succinct_transition_instruction"})
+                if (m.has(said)) m.put(said, m.getString(said).replaceAll("(?i)your destination", java.util.regex.Matcher.quoteReplacement(place)));
+        }
     }
     public static int icon(int valhallaType) {
         switch (valhallaType) {

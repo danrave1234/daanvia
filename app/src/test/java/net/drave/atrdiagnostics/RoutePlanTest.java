@@ -90,4 +90,17 @@ public class RoutePlanTest {
         JSONArray at=RouteRequest.startingWithin(RouteRequest.between(10.3157,123.893,11.0517,124.0055,false),100).getJSONArray("locations");
         assertEquals(100,at.getJSONObject(0).getInt("radius"));assertFalse(at.getJSONObject(1).has("radius"));
     }
+    @Test public void eachLegOfATripHasItsOwnTimeAndDistance()throws Exception{
+        // Two stops: the legs' steps say 60 and 180 s, the router's total 300 s, which the legs must add up to.
+        JSONObject trip=new JSONObject().put("trip",new JSONObject().put("summary",new JSONObject().put("time",300))
+            .put("legs",new JSONArray().put(leg(line(10,123,10.005,123,10.01,123),"Main Street",2,60)).put(leg(line(10.01,123,10.02,123,10.04,123),"Coast Road",2,180))));
+        RoutePlan plan=RoutePlan.options(trip).get(0);
+        assertEquals(2,plan.legSeconds.length);assertEquals(75,plan.legSeconds[0],1e-6);assertEquals(225,plan.legSeconds[1],1e-6);
+        assertEquals(plan.meters,plan.legMeters[0]+plan.legMeters[1],1e-6);assertEquals(3*plan.legMeters[0],plan.legMeters[1],1);
+    }
+    @Test public void aTripWithoutStepTimesSharesItsTimeEvenly()throws Exception{
+        JSONObject trip=new JSONObject().put("trip",new JSONObject().put("summary",new JSONObject().put("time",100))
+            .put("legs",new JSONArray().put(leg(line(10,123,10.005,123,10.01,123),"A",2,0).put("maneuvers",new JSONArray())).put(leg(line(10.01,123,10.02,123,10.04,123),"B",2,0).put("maneuvers",new JSONArray()))));
+        assertArrayEquals(new double[]{50,50},RoutePlan.options(trip).get(0).legSeconds,1e-6);
+    }
 }

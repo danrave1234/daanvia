@@ -16,6 +16,8 @@ final class RoutePlan {
     final double[] cumulative;
     final int[] legEnds;
     final double meters, seconds;
+    /** Each leg of a trip, from one stop to the next: they add up to {@link #meters} and {@link #seconds}. */
+    final double[] legMeters, legSeconds;
     final String via;
     final boolean ferry, toll;
     private final String geometryKey;
@@ -23,7 +25,7 @@ final class RoutePlan {
     private RoutePlan(JSONObject trip) throws JSONException {
         ArrayList<double[]> points = new ArrayList<>();
         JSONArray steps = new JSONArray(), legs = trip.getJSONArray("legs");
-        legEnds=new int[legs.length()];
+        legEnds=new int[legs.length()]; legMeters=new double[legs.length()]; legSeconds=new double[legs.length()];
         StringBuilder key = new StringBuilder(); double slower = 0;
         Map<String, Double> streets = new LinkedHashMap<>();
         for (int n = 0; n < legs.length(); n++) {
@@ -43,7 +45,7 @@ final class RoutePlan {
                 m.put("begin_shape_index", m.optInt("begin_shape_index") + offset);
                 m.put("end_shape_index", m.optInt("end_shape_index") + offset);
                 double time = m.optDouble("time", 0), paced = paced(time, m.optDouble("length", 0));
-                m.put("time", paced); slower += paced - time;
+                m.put("leg", n); m.put("time", paced); slower += paced - time; legSeconds[n] += paced;
                 steps.put(m);
                 JSONArray names = m.optJSONArray("street_names");
                 if (names != null && names.length() > 0) {
@@ -59,9 +61,13 @@ final class RoutePlan {
         for (int i = 1; i < points.size(); i++) cumulative[i] = cumulative[i - 1]
             + GeoMath.distance(points.get(i - 1)[0], points.get(i - 1)[1], points.get(i)[0], points.get(i)[1]);
         meters = cumulative[cumulative.length - 1];
+        for (int n = 0; n < legEnds.length; n++) legMeters[n] = cumulative[legEnds[n]] - (n == 0 ? 0 : cumulative[legEnds[n - 1]]);
         JSONObject summary = trip.getJSONObject("summary");
         seconds = summary.getDouble("time") + slower;
         if (!Double.isFinite(seconds) || seconds < 0) throw new JSONException("Invalid route time");
+        // The steps' times can differ a little from the router's total: the legs share the total, so the last stop's arrival is the trip's.
+        double stepped = 0; for (double leg : legSeconds) stepped += leg;
+        for (int n = 0; n < legSeconds.length; n++) legSeconds[n] = stepped > 0 ? legSeconds[n] * seconds / stepped : seconds / legSeconds.length;
         ferry = summary.optBoolean("has_ferry"); toll = summary.optBoolean("has_toll");
         String longest = ""; double length = -1;
         for (Map.Entry<String, Double> e : streets.entrySet()) if (e.getValue() > length) { longest = e.getKey(); length = e.getValue(); }

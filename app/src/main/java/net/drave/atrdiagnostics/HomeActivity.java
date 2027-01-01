@@ -135,6 +135,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             public double[] searchFrom() {
                 return new double[]{s.fixAt > 0 ? s.lat : map != null ? map.getCameraPosition().target.getLatitude() : s.lat, s.fixAt > 0 ? s.lon : map != null ? map.getCameraPosition().target.getLongitude() : s.lon};
             }
+            public void openLink(String text) { openShared(text, true); }
+            public Runnable planTrip() { return pickStops != null ? null : () -> { if (s.active) { HomeActivity.this.notice("End the ride before planning a trip"); return; } HomeActivity.this.hideKeyboard(); go(Mode.EXPLORE); pickTrip = null; openPlanner(new ArrayList<>(), false); }; }
             public void onIndexed() { paintRecents(); if (mode == Mode.SEARCH) search.run.run(); }
             public void showOnMap() { showResults(); }
         });
@@ -193,6 +195,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
 
     protected void onStart() {
         super.onStart(); if (!mapHidden) mapView.onStart(); started = true; StreamService.appOnScreen = true;
+        if (mode == Mode.ROUTE && s.shape != shapeLeft) painter.redrawRoute();  // found while the planner was open over the map: frame it now
         androidx.core.content.ContextCompat.registerReceiver(this, changes, new IntentFilter(NavSession.EVENT), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
         String qr = savedQr(); if (!qr.equals(linkedQr)) { linkedQr = qr; if (!qr.isEmpty()) link.acceptQr(qr); }
         AreaStore.listen(areas); AreaStore.hold(this, mode == Mode.SELECT); AppUpdate.listen(updates); AppUpdate.check(this, true);
@@ -228,7 +231,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (hidden) { if (resumed) mapView.onPause(); if (started) mapView.onStop(); }
         else { if (started) mapView.onStart(); if (resumed) mapView.onResume(); }
     }
-    protected void onStop() { ride.stop(); here.stop(); AppUpdate.unlisten(updates); AreaStore.unlisten(areas); AreaStore.hold(this, false); started = false; StreamService.appOnScreen = false; stoppedAt = SystemClock.elapsedRealtime(); ui.removeCallbacks(retryConnect); if (!s.active) link.pauseSearch(); /* mid-ride the search for the bike goes on; NavService keeps retrying */ try { unregisterReceiver(changes); } catch (Exception ignored) {} if (!mapHidden) mapView.onStop(); super.onStop(); }
+    private List<double[]> shapeLeft;
+    protected void onStop() { shapeLeft = s.shape; ride.stop(); here.stop(); AppUpdate.unlisten(updates); AreaStore.unlisten(areas); AreaStore.hold(this, false); started = false; StreamService.appOnScreen = false; stoppedAt = SystemClock.elapsedRealtime(); ui.removeCallbacks(retryConnect); if (!s.active) link.pauseSearch(); /* mid-ride the search for the bike goes on; NavService keeps retrying */ try { unregisterReceiver(changes); } catch (Exception ignored) {} if (!mapHidden) mapView.onStop(); super.onStop(); }
     /** This launch only opened the move screen: nothing was set up, so there is nothing to tear down. */
     private boolean moving, offerUninstallOld;
     private final BroadcastReceiver closeScreens = new BroadcastReceiver() { public void onReceive(Context c, Intent i) { finishAndRemoveTask(); } };
@@ -577,10 +581,11 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         boolean first = !firstFixHandled && !userMovedMap && (mode == Mode.EXPLORE || mode == Mode.SELECT);
         firstFixHandled = true;
         if (!centerOnFix && !first) {
-            // The first fixes are often rough (Wi-Fi, an old spot). Keep the rider in view while they sharpen, until the map is touched.
+            // The first fixes are often rough (Wi-Fi, an old spot). Keep the rider in view while they sharpen, until the map is touched
+            // or shows something else: a route or a place on screen stays framed.
             if (!userMovedMap && SystemClock.elapsedRealtime() < settleUntil) {
                 LatLng t = map.getCameraPosition().target;
-                if (mode != Mode.SELECT && GeoMath.distance(t.getLatitude(), t.getLongitude(), s.lat, s.lon) > Math.max(25, s.accuracy * 0.5)) map.animateCamera(CameraUpdateFactory.newLatLng(new LatLng(s.lat, s.lon)), 700);
+                if (mode == Mode.EXPLORE && GeoMath.distance(t.getLatitude(), t.getLongitude(), s.lat, s.lon) > Math.max(25, s.accuracy * 0.5)) map.animateCamera(CameraUpdateFactory.newLatLng(new LatLng(s.lat, s.lon)), 700);
             }
             return;
         }
@@ -726,8 +731,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     /** Back from Google Maps with a copied link: offer to ride there. Only right after the handoff, so the clipboard is left alone otherwise. */
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (!focused || !search.fromGoogle() || s.active) return;
-        String shared = search.copiedPlace(); if (shared == null) return;
+        if (!focused || !search.google.recent() || s.active) return;
+        String shared = search.google.copiedPlace(); if (shared == null) return;
         notice("Use the place you copied from Google Maps?", "Ride there", () -> openShared(shared, true), 12000);
     }
     /** A place from Google Maps (shared or copied): straight to the route preview when it came from a search, else saved as a place. */
@@ -751,7 +756,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void useShared(ShareLinks.Place p, boolean ride) {
         if (!p.stops.isEmpty()) { useDirections(p.stops); return; }
         String name = p.name.equals(ShareLinks.UNNAMED) ? "" : p.name;
-        if (ride) choose(p.lat, p.lon, name.isEmpty() ? "Place from Google Maps" : name); else openSave(name, p.lat, p.lon);
+        if (ride || pickStops != null) choose(p.lat, p.lon, name.isEmpty() ? "Place from Google Maps" : name); else openSave(name, p.lat, p.lon);
     }
     /** Directions shared from Google Maps: their stops in the same order, on roads Daanvia picks from where the rider is. */
     private void useDirections(List<TripStop> stops) {
@@ -994,6 +999,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         track.setTag(sh); shimmerAnim = sh;
         routeStatus = k.text("", 13, 550, INK_SOFT); routeStatus.setPadding(0, k.dp(8), 0, 0); c.addView(routeStatus);
         routePicker = new RouteChoicesView(k, option -> s.selectRoute(option)); c.addView(routePicker.view);
+        tripStrip = new TripStrip(k); c.addView(tripStrip.view);
         coverageButton=k.ghost("Review offline map coverage", () -> {
             double[] point=s.coverageGap!=null?s.coverageGap:!s.inRegion(s.lat,s.lon)?new double[]{s.lat,s.lon}:new double[]{destLat,destLon};
             picker.open(point);notice("Download the start, destination and connecting areas. Update older areas in Settings.");
@@ -1018,7 +1024,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(-1, -2); kp.topMargin = k.dp(10); c.addView(keepRow, kp);
         LinearLayout btns = k.row(0); k.fill(btns, 28, ACCENT); btns.setClipToOutline(true); startRow = btns;
         startBtn = k.primary("Start ride", this::start);
-        TextView editStops = k.primary("Edit stops", () -> startActivity(new Intent(this, TripPlannerActivity.class))); editStops.setTextSize(15);
+        TextView editStops = k.primary("Edit stops", this::editStops); editStops.setTextSize(15);
         View divider = new View(this); divider.setAlpha(.25f);
         theme.add(p -> {
             startBtn.setBackground(Gabi.ripple(p, null, 0)); editStops.setBackground(Gabi.ripple(p, null, 0));
@@ -1030,6 +1036,14 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         LinearLayout.LayoutParams actions = new LinearLayout.LayoutParams(-1, -2); actions.topMargin = k.dp(12); c.addView(btns, actions);
         return c;
     }
+    private TripStrip tripStrip;
+    /** The trip on the card, or the one place, to change in the planner: also when no route to it was found. */
+    private void editStops() {
+        List<TripStop> now = !plannedTrip.isEmpty() ? plannedTrip : destName == null || demoTrip ? Collections.emptyList() : Collections.singletonList(new TripStop(destName, destLat, destLon));
+        pickTrip = plannedTrip.isEmpty() ? null : destName; openPlanner(now, false);
+    }
+    /** What the destination itself is called: a trip has a name of its own. */
+    private String placeName() { return plannedTrip.isEmpty() ? destName : plannedTrip.get(plannedTrip.size() - 1).name; }
     private ValueAnimator shimmerAnim;
     private TextView coverageButton;
     /** The destination is a saved place: worked out when it changes (not on every fix, which would read the saved list each time). */
@@ -1044,7 +1058,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (s.routing) { routeEta.setText("—"); routeMeta.setText(""); routeStatus.setText("Finding the best route…"); }
         else if (pendingPlan) { routeEta.setText("—"); routeMeta.setText(""); routeStatus.setText("Finding your location…"); }
         else if (mine) {
-            routeEta.setText(Gabi.minutes(s.seconds)); routeMeta.setText(Gabi.distance(s.remaining) + " · arrive " + Gabi.clock(s.seconds));
+            routeEta.setText(Gabi.minutes(s.seconds)); routeMeta.setText(Gabi.distance(s.remaining) + (plannedTrip.size() > 1 ? " · " + plannedTrip.size() + " stops" : "") + " · arrive " + Gabi.clock(s.seconds));
             routeStatus.setText(s.simulation ? "" : s.privateRoad ? "This place is inside a private subdivision. Expect a guardhouse and have your ID ready, or ride to a spot outside the gate."
                 : s.endsShort > 80 ? "The route ends at the nearest road it can reach, " + Gabi.distance(s.endsShort) + " from the place. The way in may be private or customers-only."
                 : s.gates > 0 ? (s.gates == 1 ? "A mapped gate may be on this route." : s.gates + " mapped gates may be on this route.") + " Check access; these are not confirmed guardhouses." : "");
@@ -1056,7 +1070,10 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         boolean noMap = problem.contains("Outside the installed") || problem.contains("compatible offline maps") || problem.contains("offline coverage");
         coverageButton.setVisibility(!busy && ((!mine && noMap) || (mine && s.coverageGap!=null)) ? View.VISIBLE : View.GONE);
         routeStatus.setVisibility(routeStatus.length() == 0 ? View.GONE : View.VISIBLE);
-        routePicker.render(mine?s.routeChoices:Collections.emptyList(),s.selectedRoute,NavSession.OFFLINE_TIME_ALLOWANCE,busy);
+        // A trip has one route, so its stops take the place of the choices.
+        List<RoutePlan> choices = mine ? s.routeChoices : Collections.emptyList(); boolean trip = plannedTrip.size() > 1;
+        routePicker.render(trip ? Collections.emptyList() : choices, s.selectedRoute, NavSession.OFFLINE_TIME_ALLOWANCE, busy);
+        tripStrip.render(plannedTrip, trip && !busy && s.selectedRoute < choices.size() ? choices.get(s.selectedRoute) : null, NavSession.OFFLINE_TIME_ALLOWANCE);
         paintArrivalParking(mine);
         simNote.setVisibility(demoTrip ? View.VISIBLE : View.GONE);
         keepRow.setVisibility(!demoTrip && KeepAlive.colorOs() != null && !KeepAlive.colorOsDone(this) ? View.VISIBLE : View.GONE);
@@ -1084,7 +1101,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         Bookmarks.Place b = bookmarks.find(destLat, destLon);
         if (b != null) { bookmarks.remove(destLat, destLon); notice("Removed " + b.name, () -> { bookmarks.save(b.name, b.lat, b.lon); markSaved(); paintRoute(); }); }
         else if ("Map pin".equals(destName)) { openSave("", destLat, destLon); return; }
-        else { bookmarks.save(destName, destLat, destLon); notice("Saved " + destName); }
+        else { bookmarks.save(placeName(), destLat, destLon); notice("Saved " + placeName()); }
         markSaved(); paintRoute();
     }
 
@@ -1130,7 +1147,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         boolean askingNotifications = askNotifications(demo);
         JSONObject keep = null;
         if (!demo) {
-            rememberRide(destLat, destLon, destName);
+            rememberRide(destLat, destLon, placeName());
             try { keep = new JSONObject().put("lat", destLat).put("lon", destLon).put("name", destName).put("stops",TripStop.json(s.remainingStops())); } catch (JSONException ignored) {}
         }
         rideStarting(keep);
@@ -1217,7 +1234,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (s.routing) { notice("Wait for the route calculation"); return; }
         here.stop(); s.simulation=true; centerOnFix=false;
         s.lat = s.demoFrom[0]; s.lon = s.demoFrom[1]; s.fixAt = 0;
-        destLat = s.demoTo[0]; destLon = s.demoTo[1]; destName = s.demoName; demoTrip = true; pendingPlan = false;
+        destLat = s.demoTo[0]; destLon = s.demoTo[1]; destName = s.demoName; demoTrip = true; pendingPlan = false; plannedTrip = Collections.emptyList();
         go(Mode.ROUTE);
         s.plan(destLat, destLon, destName, true);
         paintRoute();
@@ -1461,7 +1478,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     }
     private void paintMap() {
         double[] pin = mode == Mode.PIN || mode == Mode.SAVE ? new double[]{dropLat, dropLon} : mode == Mode.LOT && lot != null ? new double[]{lot.lat, lot.lon} : null;
-        painter.paint(mode == Mode.ROUTE, mode == Mode.RIDE, destName, destLat, destLon, pin);
+        painter.paint(mode == Mode.ROUTE, mode == Mode.RIDE, destName, destLat, destLon, mode == Mode.RIDE ? s.remainingStops() : plannedTrip, pin);
     }
 
     /** Debug builds only: adb shell am broadcast -a net.drave.atrdiagnostics.DEBUG_MAP --es hide id,id --es show id --ez puck false (performance checks). */
@@ -1601,7 +1618,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (i.getBooleanExtra("select_area", false)) { i.removeExtra("select_area"); if (map != null) picker.open(null); else ui.postDelayed(() -> picker.open(null), 600); return; }
         String text = i.getStringExtra(ShareActivity.SHARED); if (text == null) return;
         i.removeExtra(ShareActivity.SHARED);
-        boolean ride = search.fromGoogle() && !s.active; search.forgetGoogle();
+        boolean ride = search.google.recent() && !s.active; search.google.forget();
         openShared(text, ride);
     }
 

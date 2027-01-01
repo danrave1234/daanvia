@@ -73,7 +73,7 @@ public final class ShareLinks {
         }
         if (name == null || name.isEmpty()) { Matcher p = PLACE.matcher(url); if (p.find()) name = shortName(decode(p.group(1))); }
         Matcher gq = GEO_Q.matcher(url);
-        if (url.toLowerCase().startsWith("geo:") && gq.find() && gq.group(3) != null && (name == null || name.isEmpty())) name = decode(gq.group(3)).trim();
+        if (url.toLowerCase(java.util.Locale.ROOT).startsWith("geo:") && gq.find() && gq.group(3) != null && (name == null || name.isEmpty())) name = decode(gq.group(3)).trim();
         double[] c = coords(url, cid(url) == null ? ANYWHERE : EXACT);
         if (name == null || name.isEmpty()) name = UNNAMED;
         if (c != null) return new Place(name, c[0], c[1], null);

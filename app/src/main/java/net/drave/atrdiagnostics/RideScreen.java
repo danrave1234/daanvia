@@ -178,7 +178,7 @@ final class RideScreen {
     }
     private void paintRide() {
         Gabi.show(blockBtn, !endArmed, 0);  // while End asks "Tap to end", Blocked makes room for it
-        int idx = s.maneuver; TurnCard card = TurnCard.of(s.maneuvers, idx, s.instruction, s.destination);
+        int idx = s.maneuver; TurnCard card = TurnCard.of(s.maneuvers, idx, s.instruction, s.placeName());
         boolean stale = s.gpsStale(); Gabi.Palette p = k.t.palette;
         if (idx != shownManeuver) {
             shownManeuver = idx; top.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
@@ -191,7 +191,7 @@ final class RideScreen {
         maneuverDist.setTextColor(stale ? p.danger : p.ink);
         maneuverStreet.setText(card.street);
         JSONObject next = card.next;
-        if (next != null) { icon(thenIcon, Maneuvers.icon(next.optInt("type", 8)), p.ink, 2.2f); thenText.setText(TurnCard.thenLabel(next, s.destination)); }
+        if (next != null) { icon(thenIcon, Maneuvers.icon(next.optInt("type", 8)), p.ink, 2.2f); thenText.setText(TurnCard.thenLabel(next, s.placeName())); }
         showThen(next != null);
         etaMin.setText(card.arriving ? "You’re here" : Gabi.minutes(s.seconds));
         if (!endArmed) endBtn.setText(card.arriving ? "Finish" : "End");
@@ -324,7 +324,7 @@ final class RideScreen {
         String title = restTitle(StreamService.navigationActive, BikeUse.ready(a));
         if (!title.contentEquals(bikeHead.getText())) bikeHead.setText(title);
         int onAccent = k.t.palette.onAccent;
-        TurnCard card = TurnCard.of(s.maneuvers, s.maneuver, s.instruction, s.destination);
+        TurnCard card = TurnCard.of(s.maneuvers, s.maneuver, s.instruction, s.placeName());
         icon(bikeIcon, card.icon, onAccent, 2.6f);
         bikeDist.setText(card.arriving ? "Arriving" : Gabi.distance(s.distanceToTurn));
         bikeStreet.setText(card.street);

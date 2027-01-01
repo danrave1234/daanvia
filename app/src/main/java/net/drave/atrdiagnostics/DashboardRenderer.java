@@ -267,9 +267,9 @@ public final class DashboardRenderer {
         boolean stale = !sample && s.gpsStale();
         int type = sample ? 10 : arriving ? 4 : m == null ? 8 : m.optInt("type", 8);
         String dist = sample ? "200 m" : stale ? "GPS weak" : arriving ? "Arriving" : distance(s.distanceToTurn);
-        String street = sample ? "Street name" : arriving ? (s.destination.isEmpty() ? "Destination" : s.destination) : Maneuvers.label(m, Maneuvers.streetOf(m, s.instruction));
+        String street = sample ? "Street name" : arriving ? (s.placeName().isEmpty() ? "Destination" : s.placeName()) : Maneuvers.label(m, Maneuvers.streetOf(m, s.instruction));
         JSONObject next = sample || arriving ? null : s.maneuvers.optJSONObject(s.maneuver + 1);
-        String then = sample ? "Next street" : next == null ? null : (next.optInt("type") >= 4 && next.optInt("type") <= 6 ? "Arrive" : Maneuvers.label(next, Maneuvers.streetOf(next, next.optString("instruction", ""))));
+        String then = sample ? "Next street" : next == null ? null : (Maneuvers.arrival(next) ? next.optString("place", "Arrive") : Maneuvers.label(next, Maneuvers.streetOf(next, next.optString("instruction", ""))));
         int thenIcon = sample ? 15 : next == null ? 8 : next.optInt("type", 8);
         boolean wide = r.width() > r.height() * 1.55f;
         float k = unit(r, wide ? 420 : 280, wide ? 150 : 270), pad = 16 * k;

@@ -30,7 +30,7 @@ final class MapStyle {
     /** The streets on screen, swapped in square by square (see RoadTiles). */
     static final String ROADS_NEAR = "roads-near";
     static final String ALTERNATIVES = "route-alternatives";
-    static final String OVERVIEW = "overview", CELLS = "cells", LAND = "land", WATER = "water", ROADS = "roads", ROUTE = "route", ROUTE_JOIN = "route-join", DEST = "dest", DROP = "drop", PARKING = "parking", RESULTS = "results";
+    static final String OVERVIEW = "overview", CELLS = "cells", LAND = "land", WATER = "water", ROADS = "roads", ROUTE = "route", ROUTE_JOIN = "route-join", DEST = "dest", DROP = "drop", STOPS = "stops", PARKING = "parking", RESULTS = "results";
 
     static String base(Gabi.Palette p) {
         return "{\"version\":8,\"glyphs\":\"" + GLYPHS + "\",\"sources\":{},\"layers\":[{\"id\":\"background\",\"type\":\"background\",\"paint\":{\"background-color\":\"" + hex(p.bg) + "\"}}]}";
@@ -136,6 +136,11 @@ final class MapStyle {
         st.addLayer(new SymbolLayer("results", RESULTS).withProperties(iconImage(get("icon")), iconAllowOverlap(true), iconIgnorePlacement(true), iconAnchor(Property.ICON_ANCHOR_BOTTOM),
             symbolSortKey(get("rank")), textField(get("label")), textFont(FONT_BOLD), textSize(12f), textAnchor(Property.TEXT_ANCHOR_TOP), textOffset(new Float[]{0f, 0.15f}),
             textMaxWidth(8f), textOptional(true), textHaloWidth(1.4f)));
+        // A trip's stops, numbered in order; the last one is the destination's own marker, here only named. The names have a
+        // layer of their own: their letters come from the internet, and without signal the numbers must still show.
+        st.addSource(new GeoJsonSource(STOPS));
+        st.addLayer(new SymbolLayer("stop-names", STOPS).withProperties(textField(get("name")), textFont(FONT_BOLD), textSize(13f), textAnchor(Property.TEXT_ANCHOR_LEFT), textOffset(new Float[]{1.4f, 0f}), textMaxWidth(9f), textHaloWidth(1.4f)));
+        st.addLayer(new SymbolLayer("stops", STOPS).withFilter(has("icon")).withProperties(iconImage(get("icon")), iconAllowOverlap(true), iconIgnorePlacement(true), iconAnchor(Property.ICON_ANCHOR_CENTER)));
         st.addLayer(new SymbolLayer("dest", DEST).withProperties(iconImage("dest"), iconAllowOverlap(true), iconIgnorePlacement(true), iconAnchor(Property.ICON_ANCHOR_CENTER)));
         st.addLayer(new SymbolLayer("drop", DROP).withProperties(iconImage("drop"), iconAllowOverlap(true), iconIgnorePlacement(true), iconAnchor(Property.ICON_ANCHOR_BOTTOM)));
 
@@ -252,6 +257,7 @@ final class MapStyle {
         text(st, "online-poi", n ? 0xFFC9D3DC : 0xFF3A424B, n ? 0xFF0E151C : 0xFFFFFFFF); text(st, "online-poi-major", n ? 0xFFDCE3EA : 0xFF2B323A, n ? 0xFF0E151C : 0xFFFFFFFF);
         text(st, "online-places", n ? 0xFFDCE3EA : 0xFF2B323A, n ? 0xFF0E151C : 0xFFF7F4EC);
         text(st, "results", n ? 0xFFF2F5F8 : 0xFF1F252B, n ? 0xFF0E151C : 0xFFFFFFFF);
+        text(st, "stop-names", n ? 0xFFF2F5F8 : 0xFF1F252B, n ? 0xFF0E151C : 0xFFFFFFFF);
     }
 
     // ---------------------------------------------------------------- place-type badges
@@ -383,6 +389,21 @@ final class MapStyle {
         p.setShadowLayer(5 * s, 0, 2 * s, 0x77000000); p.setColor(0xFFFFB020); cv.drawCircle(cx, cx, 14 * s, p); p.clearShadowLayer();
         p.setColor(0xFF1A1203); cv.drawCircle(cx, cx, 5 * s, p);
         p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f * s); p.setColor(0xFFFFFFFF); cv.drawCircle(cx, cx, 14 * s, p);
+        return b;
+    }
+    /** A trip's stops as map points: numbered, but for the last one, which has the destination's marker. */
+    static org.maplibre.geojson.FeatureCollection stops(Context c, Style st, java.util.List<TripStop> stops) {
+        java.util.ArrayList<org.maplibre.geojson.Feature> out = new java.util.ArrayList<>();
+        for (int i = 0; i < stops.size(); i++) { TripStop s = stops.get(i); org.maplibre.geojson.Feature f = point(s.lat, s.lon); f.addStringProperty("name", s.name);
+            if (i < stops.size() - 1) { String key = "stop-" + (i + 1); if (st.getImage(key) == null) st.addImage(key, stopMark(c, i + 1)); f.addStringProperty("icon", key); }
+            out.add(f); }
+        return org.maplibre.geojson.FeatureCollection.fromFeatures(out);
+    }
+    private static Bitmap stopMark(Context c, int number) {
+        float s = d(c); int size = Math.round(36 * s); Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888); Canvas cv = new Canvas(b); Paint p = paint(); float cx = size / 2f;
+        p.setShadowLayer(4 * s, 0, 1.5f * s, 0x77000000); p.setColor(0xFFFFB020); cv.drawCircle(cx, cx, 12.5f * s, p); p.clearShadowLayer();
+        Paint t = paint(); t.setTypeface(Gabi.font(c, 800)); t.setTextSize(13 * s); t.setTextAlign(Paint.Align.CENTER); t.setColor(0xFF1A1203); cv.drawText(String.valueOf(number), cx, cx - (t.ascent() + t.descent()) / 2, t);
+        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.2f * s); p.setColor(0xFFFFFFFF); cv.drawCircle(cx, cx, 12.5f * s, p);
         return b;
     }
     static Bitmap drop(Context c) {

@@ -16,7 +16,7 @@ public final class ShareActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         String text = text(getIntent());
-        if (text != null) startActivity(new Intent(this, TripPlannerActivity.open ? TripPlannerActivity.class : HomeActivity.class).putExtra(SHARED, text)
+        if (text != null) startActivity(new Intent(this, TripPlannerActivity.waiting(this) ? TripPlannerActivity.class : HomeActivity.class).putExtra(SHARED, text)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         finish();
     }

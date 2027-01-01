@@ -24,7 +24,6 @@ final class TurnCard {
     }
     /** The "Then" chip's words: the place when the next turn is the arrival, else that turn's street. */
     static String thenLabel(JSONObject next, String destination) {
-        int t = next.optInt("type");
-        return t >= 4 && t <= 6 ? (destination.isEmpty() ? "Arrive" : destination) : Maneuvers.label(next, Maneuvers.streetOf(next, next.optString("instruction", "")));
+        return Maneuvers.arrival(next) ? next.optString("place", destination.isEmpty() ? "Arrive" : destination) : Maneuvers.label(next, Maneuvers.streetOf(next, next.optString("instruction", "")));
     }
 }

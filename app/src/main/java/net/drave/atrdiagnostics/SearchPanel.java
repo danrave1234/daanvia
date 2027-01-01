@@ -38,6 +38,10 @@ final class SearchPanel {
         void onIndexed();
         /** Show the results as pins on the map (Search on the keyboard, or "Show on map"). */
         void showOnMap();
+        /** A Google Maps link was typed or pasted into the field. */
+        void openLink(String text);
+        /** Plan a trip with several stops; null while a stop is being searched for one. */
+        Runnable planTrip();
     }
     /** One result, for the map. */
     static final class Spot {
@@ -82,7 +86,7 @@ final class SearchPanel {
     private final ArrayList<String> shownNames = new ArrayList<>(); private final ArrayList<double[]> shownSpots = new ArrayList<>();
 
     SearchPanel(Activity a, NavSession s, Gabi.Kit k, FrameLayout root, Handler ui, Executor worker, Executor net, Bookmarks bookmarks, Host host) {
-        this.a = a; this.s = s; this.k = k; this.ui = ui; this.worker = worker; this.net = net; this.bookmarks = bookmarks; this.host = host;
+        this.a = a; this.s = s; this.k = k; this.ui = ui; this.worker = worker; this.net = net; this.bookmarks = bookmarks; this.host = host; google = new GoogleMaps(a);
         rk = new Gabi.Kit(a, resultsTheme = k.t.child());
         panel = k.column(0); panel.setVisibility(View.GONE); panel.setElevation(k.dp(24));
         k.t.add(p -> panel.setBackgroundColor(p.scrim));
@@ -183,7 +187,7 @@ final class SearchPanel {
     }
     /** With signal, Photon adds every branch, street and barangay in the country under "More places". */
     private void searchOnline(int token, String q, double fromLat, double fromLon) {
-        if (q.trim().length() < 3) return;
+        if (q.trim().length() < 3 || googleMapsLink(field.getText().toString()) || coordinates(field.getText().toString().trim()) != null) return;  // opened as they are, and no business of a search service
         ui.postDelayed(() -> {
             if (token != searchToken) return;
             net.execute(() -> {
@@ -194,6 +198,12 @@ final class SearchPanel {
                 ui.post(() -> { if (token == searchToken) showOnline(q, f, fromLat, fromLon); });
             });
         }, 350);
+    }
+    /** "10.3157, 123.8854" as latitude and longitude; null for anything else. */
+    static double[] coordinates(String typed) {
+        String[] xy = typed.split(",", -1); if (xy.length != 2 || !typed.matches("[-+.,\\d\\s]+")) return null;
+        try { double lat = Double.parseDouble(xy[0].trim()), lon = Double.parseDouble(xy[1].trim()); return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? new double[]{lat, lon} : null; }
+        catch (NumberFormatException e) { return null; }
     }
     /** The same place (same name, within 150 m) is already in the list. */
     private boolean alreadyShown(String name, double lat, double lon) {
@@ -234,6 +244,10 @@ final class SearchPanel {
     }
     private void showResults(String q, Found r) {
         results.removeAllViews(); resultsTheme.clear(); shownNames.clear(); shownSpots.clear(); spots.clear(); spotsQuery = q.trim(); spotsFrom = host.searchFrom();
+        String typed = field.getText().toString().trim();
+        if (googleMapsLink(typed)) { results.addView(rk.listRow(IconDrawable.SHARE, "Open this Google Maps link", typed, null, () -> { host.hideKeyboard(); host.openLink(typed); })); return; }
+        double[] xy = coordinates(typed);
+        if (xy != null) { results.addView(rk.listRow(IconDrawable.LOC, "Go to these coordinates", typed, Gabi.distance(GeoMath.distance(spotsFrom[0], spotsFrom[1], xy[0], xy[1])), () -> host.choose(xy[0], xy[1], "Map pin"))); return; }
         if (r == null) { results.addView(waiting(IconDrawable.CLOCK, q.trim().length() >= 3 ? "Searching…" : "Getting search ready…")); return; }
         int[] hits = r.hits; double fromLat = r.fromLat, fromLon = r.fromLon; String[] nearOf = r.near; List<PlaceCache.Entry> kept = r.kept;
         SearchIndex index = r.index; Lots lots = index == this.index ? this.lots : null; String[] labels = r.labels;
@@ -245,6 +259,8 @@ final class SearchPanel {
             for (int i = 0; i < rec.length() && i < 6; i++) { JSONObject o = rec.optJSONObject(i); double la = o.optDouble("lat"), lo = o.optDouble("lon"); String n = branchName(Lots.renamed(o.optString("name")), la, lo);
                 results.addView(rk.listRow(IconDrawable.CLOCK, n, "Recent search", Gabi.distance(GeoMath.distance(fromLat, fromLon, la, lo)), () -> host.choose(la, lo, n))); }
             results.addView(rk.listRow(IconDrawable.SHARE, "Find it in Google Maps", "Tap Share › Daanvia there, or copy the link and come back", null, () -> openGoogle("")));
+            Runnable plan = host.planTrip();
+            if (plan != null) results.addView(rk.listRow(IconDrawable.FLAG, "Plan a trip with stops", "See when you’ll reach each one", null, plan));
             results.addView(rk.listRow(IconDrawable.LOC, "Choose on the map", "Long-press anywhere to drop a pin", null, () -> { host.close(); host.notice("Long-press the map where you want to go"); }));
         } else if (hits.length == 0 && !anySaved && kept.isEmpty()) {
             if (q.trim().length() >= 3) results.addView(waiting(IconDrawable.SEARCH, "Searching online…"));
@@ -342,49 +358,15 @@ final class SearchPanel {
     private CharSequence highlight(String name, String q) { return highlight(name, q, k.t.palette.accent); }
 
     // ---------------------------------------------------------------- Google Maps
-    /*
-     * Google Maps knows new places (and new roads) before OpenStreetMap does. Without a paid key Daanvia can't search it
-     * itself, so it hands the search to Google Maps and takes the place back: from Share › Daanvia there, or from a link
-     * the rider copied, noticed when they come back. Either way the route preview opens straight away.
-     */
-    private long googleAt, googleWall, lastClipAt; private String lastClip;
-    private static final long GOOGLE_WINDOW_MS = 15 * 60_000L;
+    /** The place found there opens its route preview straight away, or joins the trip being planned. */
+    final GoogleMaps google;
     private View googleRow(String q) {
         return rk.listRow(IconDrawable.SEARCH, "Find “" + q.trim() + "” in Google Maps", "Newer places. Tap Share › Daanvia there, or copy the link and come back", null, () -> openGoogle(q));
     }
-    /** Google Maps, at the search for {@code q}; just opened when that's empty. */
-    void openGoogle(String q) {
-        host.hideKeyboard(); googleAt = SystemClock.elapsedRealtime(); googleWall = System.currentTimeMillis();
-        String url = q.trim().isEmpty() ? "https://www.google.com/maps" : "https://www.google.com/maps/search/?api=1&query=" + android.net.Uri.encode(q.trim());
-        try { a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
-        catch (Exception e) { googleAt = 0; host.notice("Google Maps isn’t available on this phone"); }
-    }
+    private void openGoogle(String q) { host.hideKeyboard(); if (!google.open(q)) host.notice("Google Maps isn’t available on this phone"); }
     /** A Google Maps link or a geo: link: anything else on the clipboard (a video, a message) is not a place. */
     static boolean googleMapsLink(String text) {
         String t = text.toLowerCase(java.util.Locale.ROOT);
         return t.contains("maps.app.goo.gl") || t.contains("goo.gl/maps") || t.contains("google.com/maps") || t.contains("maps.google.") || t.startsWith("geo:");
-    }
-    /** The rider went to Google Maps from search in the last 15 minutes. */
-    boolean fromGoogle() { return googleAt > 0 && SystemClock.elapsedRealtime() - googleAt < GOOGLE_WINDOW_MS; }
-    /** The place came back (shared or copied): the hand-off is over. */
-    void forgetGoogle() { googleAt = 0; }
-    /**
-     * Back from Google Maps: a place link the rider copied there, or null. Only right after the handoff, so the
-     * clipboard is left alone otherwise.
-     */
-    String copiedPlace() {
-        String text = null;
-        try { android.content.ClipboardManager cm = a.getSystemService(android.content.ClipboardManager.class);
-            // The description says what's there and when, without reading it (reading shows Android's "pasted" notice):
-            // only text copied after Google Maps was opened is looked at.
-            android.content.ClipDescription d = cm == null ? null : cm.getPrimaryClipDescription();
-            if (d == null || !d.hasMimeType("text/*") || d.getTimestamp() < googleWall) return null;
-            // Each copy is read once, whatever it holds: not again at every return to this screen (each read shows the notice).
-            if (d.getTimestamp() == lastClipAt) return null; lastClipAt = d.getTimestamp();
-            android.content.ClipData clip = cm.getPrimaryClip();
-            if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null) text = clip.getItemAt(0).getText().toString(); } catch (Exception ignored) {}
-        if (text == null || text.equals(lastClip)) return null; lastClip = text;
-        if (!googleMapsLink(text) || ShareLinks.parse(text) == null) return null;
-        googleAt = 0; return text;
     }
 }

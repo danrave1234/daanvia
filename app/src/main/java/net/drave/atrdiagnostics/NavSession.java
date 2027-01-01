@@ -292,6 +292,8 @@ public final class NavSession {
     public boolean inRegion(double a,double b){for(Region r:regions)if(r.contains(a,b))return true;return false;}
     volatile List<TripStop> tripStops=Collections.emptyList();
     private int passedStops;private int[] legEnds=new int[0];
+    /** The place the ride ends at. {@link #destination} is the trip's own name when there are stops ("Trip to Bogo City"). */
+    String placeName(){List<TripStop> trip=tripStops;return trip.isEmpty()?destination:trip.get(trip.size()-1).name;}
     public synchronized List<TripStop> remainingStops(){return new ArrayList<>(tripStops.subList(Math.min(passedStops,tripStops.size()),tripStops.size()));}
     public void plan(double a,double b,String name,boolean demo){
         plan(a,b,name,demo,Collections.emptyList());
@@ -301,23 +303,51 @@ public final class NavSession {
         TripStop end=stops.get(stops.size()-1);plan(end.lat,end.lon,name,false,new ArrayList<>(stops));
     }
     static final class Detour {final TripStop stop;final double meters,seconds;Detour(TripStop stop,double meters,double seconds){this.stop=stop;this.meters=meters;this.seconds=seconds;}}
-    void detours(List<TripStop> original,List<TripStop> candidates,java.util.function.Consumer<List<Detour>> callback){
-        final double fromLat=lat,fromLon=lon;final double factor=OFFLINE_TIME_ALLOWANCE;
+    /** What each of these places near the rider would add to a trip as its first stop: only the way to the next stop changes, so only that is worked out. */
+    void detours(TripStop next,List<TripStop> candidates,double fromLat,double fromLon,java.util.function.Consumer<List<Detour>> callback){
+        final double factor=OFFLINE_TIME_ALLOWANCE;
         worker.execute(()->{List<Detour> found=new ArrayList<>();try{
-            RoutePlan base=estimate(original,fromLat,fromLon);
-            for(TripStop candidate:candidates){if(active)break;try{List<TripStop> via=new ArrayList<>(original);via.add(Math.max(0,via.size()-1),candidate);RoutePlan route=estimate(via,fromLat,fromLon);found.add(new Detour(candidate,Math.max(0,route.meters-base.meters),Math.max(0,(route.seconds-base.seconds)*factor)));}catch(Exception unreachable){}}
+            RoutePlan base=estimate(Collections.singletonList(next),fromLat,fromLon);
+            for(TripStop candidate:candidates){if(active)break;try{RoutePlan route=estimate(Arrays.asList(candidate,next),fromLat,fromLon);found.add(new Detour(candidate,Math.max(0,route.meters-base.meters),Math.max(0,(route.seconds-base.seconds)*factor)));}catch(Exception unreachable){}}
             found.sort(java.util.Comparator.comparingDouble(d->d.seconds));
         }catch(Exception unavailable){}callback.accept(found);});
     }
+    /** A trip worked out for the planner: its route, or else what keeps it from having one. */
+    static final class TripPreview {
+        final RoutePlan plan;final String problem;final boolean missingMap;
+        private TripPreview(RoutePlan plan,String problem,boolean missingMap){this.plan=plan;this.problem=problem;this.missingMap=missingMap;}
+    }
+    /**
+     * Works out a trip without touching the route on the map. Skipped when {@code wanted} says the planner has moved on:
+     * stops are moved and added faster than a long trip is calculated. The answer comes on the router's own thread.
+     */
+    void preview(List<TripStop> stops,double fromLat,double fromLon,java.util.function.BooleanSupplier wanted,java.util.function.Consumer<TripPreview> done){
+        worker.execute(()->{if(!wanted.getAsBoolean())return;TripPreview out;
+            try{out=new TripPreview(estimate(stops,fromLat,fromLon),null,false);}
+            catch(MissingMap e){out=new TripPreview(null,"Part of this trip is outside the maps on your phone.",true);}
+            catch(Exception e){android.util.Log.w("Daanvia","No trip preview",e);out=new TripPreview(null,unreachable(stops,fromLat,fromLon,wanted),false);}
+            done.accept(out);});
+    }
+    /** Which stop of a trip has no way to it, going one by one. */
+    private String unreachable(List<TripStop> stops,double fromLat,double fromLon,java.util.function.BooleanSupplier wanted){
+        double a=fromLat,b=fromLon;
+        if(stops.size()>1)for(TripStop stop:stops){if(!wanted.getAsBoolean())break;
+            try{estimate(Collections.singletonList(stop),a,b);}catch(Exception e){return "Daanvia can’t find a road to "+stop.name+". Remove it, or pick a spot on a road nearby.";}
+            a=stop.lat;b=stop.lon;}
+        return "Daanvia can’t find a road there. Try a spot on a road nearby.";
+    }
+    private static final class MissingMap extends IOException {MissingMap(){super("Missing offline coverage");}}
     private RoutePlan estimate(List<TripStop> stops,double fromLat,double fromLon)throws Exception{
         if(stops.isEmpty())throw new IllegalArgumentException("Choose a destination");TripStop end=stops.get(stops.size()-1);
         Region region=Region.pick(regions,fromLat,fromLon,end.lat,end.lon);
         if(region!=null)for(TripStop stop:stops)if(!region.contains(stop.lat,stop.lon)){region=null;break;}
         if(region==null)region=CombinedGraph.choose(new File(context.getFilesDir(),"combined-graphs"),regions,fromLat,fromLon,end.lat,end.lon);
-        if(region==null)throw new IOException("Missing offline coverage");
-        JSONArray locations=new JSONArray().put(new JSONObject().put("lat",fromLat).put("lon",fromLon).put("type","break"));
-        for(TripStop stop:stops){if(!region.contains(stop.lat,stop.lon))throw new IOException("Stop outside offline coverage");locations.put(stop.json());}
-        return RoutePlan.options(new JSONObject(engine(region).routeRaw(RouteRequest.through(locations,false).toString()))).get(0);
+        if(region==null)throw new MissingMap();
+        for(TripStop stop:stops)if(!region.contains(stop.lat,stop.lon))throw new MissingMap();
+        JSONObject response;
+        try{response=visiting(region,fromLat,fromLon,stops,0,false);}
+        catch(Throwable first){try{response=fallback(region,fromLat,fromLon,stops,first);}catch(Throwable none){throw new IOException("No offline route",none);}}
+        return RoutePlan.options(response).get(0);
     }
     private void plan(double a,double b,String name,boolean demo,List<TripStop> stops){
         if(!ready){message("Wait for the offline region to finish loading");return;}
@@ -356,6 +386,7 @@ public final class NavSession {
                 catch(Throwable first){fellBack=true;fallbackPrivate=false;response=fallback(region,a,b,c,d,first);usedPrivate=fallbackPrivate;}
             }
             List<RoutePlan> options=RoutePlan.options(response);
+            for(RoutePlan option:options)Maneuvers.nameStops(option.maneuvers,stops);
             // Gates are counted here, on the worker, for every option: tapping a route choice then needs no work.
             float[] xy=gates(region);int[] counts=new int[options.size()];for(int i=0;i<counts.length;i++)counts[i]=gatesOn(options.get(i).shape,xy);
             for(RoutePlan option:options)structures(region,option);

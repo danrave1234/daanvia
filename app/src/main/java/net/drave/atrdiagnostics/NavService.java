@@ -154,7 +154,7 @@ public final class NavService extends Service {
     /** Parked for 20 s, ridden 250 m on, or 5 minutes since arriving. */
     static boolean arrivalDone(long stoppedMs,double metresAway,long sinceArrivalMs){return stoppedMs>=20000||metresAway>250||sinceArrivalMs>=300000;}
     private void finishRide(){
-        arrivedAt=stoppedSince=0;String name=s.destination;
+        arrivedAt=stoppedSince=0;String name=s.placeName();
         if(voice!=null&&voice.ready()&&getSharedPreferences("ui",0).getBoolean("voice",true))voice.speak("You have arrived.");
         s.finished=name.isEmpty()?"your destination":name;s.stop();if(gps!=null)gps.stop();if(compass!=null)compass.stop();
         // A moment for the voice to finish before the service (and its voice) closes.

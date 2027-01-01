@@ -40,7 +40,7 @@
         </activity>
         <activity android:name=".SettingsActivity" android:exported="false" android:configChanges="orientation|screenSize" android:windowSoftInputMode="adjustNothing" />
         <activity android:name=".VoiceCommandsActivity" android:exported="false" android:showWhenLocked="true" android:turnScreenOn="true" />
-        <activity android:name=".TripPlannerActivity" android:exported="false" android:configChanges="orientation|screenSize" />
+        <activity android:name=".TripPlannerActivity" android:exported="false" android:configChanges="orientation|screenSize" android:windowSoftInputMode="adjustNothing" />
         <activity android:name=".TftLayoutActivity" android:exported="false" android:configChanges="orientation|screenSize" />
         <activity android:name=".NotifyAppsActivity" android:exported="false" android:configChanges="orientation|screenSize" />
         <activity android:name=".SetupActivity" android:exported="false" android:configChanges="orientation|screenSize" />

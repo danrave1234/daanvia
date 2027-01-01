@@ -9,7 +9,7 @@ public final class IconDrawable extends Drawable {
         UTURN = 10, STRAIGHT = 11, FLAG = 12, ROUNDABOUT = 13, MERGE = 14, PARK = 15, TFT = 16, PLAY = 17, PIN = 18, CLOCK = 19, CLOSE = 20,
         CHEVRON = 21, BACK = 22, SHARE = 24, MOON = 27, CHECK = 28, TOOLS = 30, GEAR = 34, STAR = 35, STAR_FILLED = 36, INFO = 37, DOWNLOAD = 38, VOICE = 39, MUTE = 40, MAP = 41, COMPASS = 42, MIRROR = 43,
         FOOD = 44, CAFE = 45, BAG = 46, CART = 47, HEALTH = 48, PILL = 49, PESO = 50, CAP = 51, CHURCH = 52, BED = 53, FUEL = 54, TREE = 55, BUS = 56, CIVIC = 57, MORE = 58,
-        MAIL = 59, SHIELD = 60, PHONE = 61, QR = 62;
+        MAIL = 59, SHIELD = 60, PHONE = 61, QR = 62, GRIP = 63, PEN = 64;
 
     private final int type; private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG); private final Path path = new Path(), solid = new Path(); private boolean filled;
     public IconDrawable(int type, int color) {
@@ -36,6 +36,8 @@ public final class IconDrawable extends Drawable {
             case SHARP_LEFT: p.moveTo(16, 3); p.lineTo(16, 12); p.lineTo(7, 20); p.moveTo(7, 14); p.lineTo(7, 20); p.lineTo(13, 20); break;
             case UTURN: p.moveTo(16, 21); p.lineTo(16, 10); p.quadTo(16, 5, 11.5f, 5); p.quadTo(7, 5, 7, 10); p.lineTo(7, 16); p.moveTo(3, 12.5f); p.lineTo(7, 16.5f); p.lineTo(11, 12.5f); break;
             case STRAIGHT: p.moveTo(12, 21); p.lineTo(12, 4); p.moveTo(6, 10); p.lineTo(12, 4); p.lineTo(18, 10); break;
+            case GRIP: p.moveTo(5, 9); p.lineTo(19, 9); p.moveTo(5, 15); p.lineTo(19, 15); break;
+            case PEN: p.moveTo(4, 20); p.lineTo(5, 15); p.lineTo(16, 4); p.lineTo(20, 8); p.lineTo(9, 19); p.close(); break;
             case FLAG: p.moveTo(5, 21); p.lineTo(5, 4); p.lineTo(17, 4); p.lineTo(14.5f, 8); p.lineTo(17, 12); p.lineTo(5, 12); break;
             case ROUNDABOUT: p.addCircle(12, 9, 4.5f, Path.Direction.CW); p.moveTo(12, 21); p.lineTo(12, 13.5f); p.moveTo(16.2f, 5.6f); p.lineTo(19.5f, 3); break;
             case MERGE: p.moveTo(7, 21); p.lineTo(7, 15); p.quadTo(7, 11, 12, 8); p.lineTo(12, 3); p.moveTo(17, 21); p.lineTo(17, 15); p.quadTo(17, 11, 12, 8); p.moveTo(8, 7); p.lineTo(12, 3); p.lineTo(16, 7); break;

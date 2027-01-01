@@ -52,7 +52,7 @@ final class MapPainter {
     private GeoJsonSource src(String id) { return style == null ? null : (GeoJsonSource)style.getSource(id); }
 
     // ---------------------------------------------------------------- route, pins, parking
-    private String drawnDest = null, drawnDrop = null;
+    private String drawnDest = null, drawnDrop = null; private List<TripStop> drawnStops = Collections.emptyList();
     private boolean routeCleared; private List<double[]> drawnShape; private List<JSONObject> drawnParking; private Gabi.Palette drawnParkingPalette;
     private List<RoutePlan> drawnChoices; private int drawnChoice = -1;
     /** Draw the route again (and frame it) the next time the preview paints. */
@@ -61,9 +61,10 @@ final class MapPainter {
 
     /**
      * Bring the map up to date with the screen: {@code preview} and {@code ride} say which route screen is on, the
-     * destination is the one being previewed, and {@code pin} is a dropped pin or open parking lot, null for none.
+     * destination is the one being previewed, {@code stops} a trip's stops still ahead (empty for one place), and
+     * {@code pin} is a dropped pin or open parking lot, null for none.
      */
-    void paint(boolean preview, boolean ride, String destName, double destLat, double destLon, double[] pin) {
+    void paint(boolean preview, boolean ride, String destName, double destLat, double destLon, List<TripStop> stops, double[] pin) {
         if (!ready || map == null) return;
         boolean routeMode = preview || ride;
         List<double[]> shape = s.shape;
@@ -85,6 +86,8 @@ final class MapPainter {
         GeoJsonSource dest = src(MapStyle.DEST), drop = src(MapStyle.DROP);
         String destKey = routeMode && destName != null || ride ? (ride ? s.destLat + "," + s.destLon : destLat + "," + destLon) : "";
         if (!destKey.equals(drawnDest)) { drawnDest = destKey; if (destKey.isEmpty()) dest.setGeoJson(MapStyle.empty()); else dest.setGeoJson(ride ? MapStyle.point(s.destLat, s.destLon) : MapStyle.point(destLat, destLon)); }
+        List<TripStop> marks = routeMode && stops.size() > 1 ? stops : Collections.emptyList();
+        if (!marks.equals(drawnStops)) { drawnStops = new ArrayList<>(marks); src(MapStyle.STOPS).setGeoJson(marks.isEmpty() ? MapStyle.empty() : MapStyle.stops(a, style, marks)); }
         String dropKey = pin == null ? "" : pin[0] + "," + pin[1];
         if (!dropKey.equals(drawnDrop)) { drawnDrop = dropKey; if (pin == null) drop.setGeoJson(MapStyle.empty()); else drop.setGeoJson(MapStyle.point(pin[0], pin[1])); }
         // parking near the destination, before the ride and in the last kilometre
