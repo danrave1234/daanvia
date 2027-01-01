@@ -30,7 +30,8 @@ const features: Feature[] = [
       </>
     ),
     points: [
-      'Map areas cover the whole country, from Luzon to Mindanao.',
+      'Take one city, an island or the whole Philippines. Only your phone’s free space limits it, and Daanvia tells you how much it takes.',
+      'Lost signal halfway? The download goes on from where it stopped.',
       <>Find your town first: 1,650 towns are built in, even before any download.</>,
       'When new map data is out, your downloaded areas update by themselves on Wi-Fi.',
       <>Settings › Downloads shows what uses space, with Free up.</>,

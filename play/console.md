@@ -202,7 +202,8 @@ approved the same evening: the closed test is live. 1.0.2 went to internal testi
   </en-US>
   ```
 
-Release 1.0.3 (89), built 2027-01-01, not uploaded yet. It asks for nothing new, so the Data safety form stays the same.
+Release 1.0.3 (89), built 2027-01-01. Live on internal testing since that day, 5:47 PM, and sent for review on the closed track
+right after (one change). It asks for nothing new, so the Data safety form stays the same.
 Release notes:
 
   ```
