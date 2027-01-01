@@ -202,8 +202,8 @@ approved the same evening: the closed test is live. 1.0.2 went to internal testi
   </en-US>
   ```
 
-Release 1.0.3 (89), built 2027-01-01. Live on internal testing since that day, 5:47 PM, and sent for review on the closed track
-right after (one change). It asks for nothing new, so the Data safety form stays the same.
+Release 1.0.3 (89), built 2027-01-01. Live on internal testing since that day, 5:47 PM, and approved on the closed track the
+same day. It asks for nothing new, so the Data safety form stays the same.
 Release notes:
 
   ```
@@ -212,6 +212,21 @@ Release notes:
   • A download that loses its connection goes on from where it stopped.
   • Long trips work, like Manila to Cebu with the ferries.
   • Fixed: parking on the route card no longer says it may have closed when it hasn't.
+  </en-US>
+  ```
+
+Release 1.0.4 (91), built 2027-01-01, for internal testing first: the owner rides with it on the QJ before closed testers get
+it. It carries the trip planner, the Google Maps links, the download square and the link to other brands' displays. A 1.0.4
+(90) with only the last of these was built the same evening and never uploaded. It asks for nothing new, so the Data safety
+form stays the same. The notes name no brand, because none but the QJ has been tried. Release notes:
+
+  ```
+  <en-US>
+  • New trip planner: the whole trip's time and distance, and when you'll reach each stop. Drag stops into order.
+  • Share a place or directions from Google Maps. Places now open at the right spot.
+  • Search opens Google Maps, pasted links and coordinates.
+  • The download square is no longer partly hidden, and big areas have clearer names.
+  • Better support for other motorcycles that pair with a QR code. Doesn't connect? Send a report from Settings › Help.
   </en-US>
   ```
 
