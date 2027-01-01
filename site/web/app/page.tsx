@@ -274,7 +274,7 @@ const small: { icon: IconName; title: string; body: React.ReactNode }[] = [
   {
     icon: 'star',
     title: 'Saved places from Google Maps',
-    body: 'Share a place from Google Maps to “Save in Daanvia”, or open geo: and Maps links. Star any place to keep it.',
+    body: 'Share a place from Google Maps to Daanvia, or open geo: and Maps links. Star any place to keep it.',
   },
   {
     icon: 'update',

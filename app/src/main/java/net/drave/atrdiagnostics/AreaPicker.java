@@ -12,7 +12,6 @@ import org.maplibre.android.camera.CameraUpdateFactory;
 import org.maplibre.android.geometry.LatLng;
 import org.maplibre.android.maps.MapLibreMap;
 import org.maplibre.android.style.sources.GeoJsonSource;
-import java.util.ArrayList;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
@@ -33,31 +32,44 @@ final class AreaPicker {
         GeoJsonSource cells();
     }
 
-    private final Activity a; private final NavSession s; private final Gabi.Kit k; private final Handler ui; private final Executor net; private final HomeLayout lay; private final Supplier<SearchIndex> towns; private final Host host;
+    private final Activity a; private final NavSession s; private final Gabi.Kit k; private final Handler ui; private final Executor net; private final HomeLayout lay; private final Supplier<SearchIndex> towns; private final Host host; private final FrameLayout root;
     private final Gabi.Themer townTheme; private final Gabi.Kit tk;
     private MapLibreMap map;
     /** The sheet's content while choosing, and the close button with the town search over the map. */
     final LinearLayout sheet, top;
     private final Frame frame; private LinearLayout townResults; private EditText townField; private TextView selTitle, selKm, selSize, selBtn; private View selBar; private FrameLayout selTrack;
-    private AreaStore.Catalog catalog; private AreaStore.Selection selection; private String catalogError;
+    private AreaStore.Catalog catalog; private AreaStore.Selection selection; private double[] middle; private String catalogError;
 
     AreaPicker(Activity a, NavSession s, Gabi.Kit k, FrameLayout root, View mapView, Handler ui, Executor net, HomeLayout lay, Supplier<SearchIndex> towns, Host host) {
-        this.a = a; this.s = s; this.k = k; this.ui = ui; this.net = net; this.lay = lay; this.towns = towns; this.host = host;
+        this.a = a; this.s = s; this.k = k; this.ui = ui; this.net = net; this.lay = lay; this.towns = towns; this.host = host; this.root = root;
         tk = new Gabi.Kit(a, townTheme = k.t.child());
         frame = new Frame(); frame.setVisibility(View.GONE); root.addView(frame, root.indexOfChild(mapView) + 1, new FrameLayout.LayoutParams(-1, -1));
         top = buildTop(root); sheet = buildSheet();
+        sheet.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int full = t + (b - t) + k.dp(16); if (full <= sheetFull) return;
+            sheetFull = full; frame.invalidate(); reselectSoon();
+        });
     }
     void attach(MapLibreMap m) { map = m; }
 
+    /**
+     * The sheet's height when open, the tallest since choosing began. The frame keeps to it while the sheet slides or
+     * folds: what's under the frame is what gets downloaded, so it can't change without the rider moving the map. Only
+     * growing also stops a longer text from resizing the frame, which would change the text again.
+     */
+    private int sheetFull;
     /** Dims everything outside the download frame, Google Maps offline style, and draws its corners. */
     private final class Frame extends View {
         final android.graphics.Paint dim = new android.graphics.Paint(), edge = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); final android.graphics.Path hole = new android.graphics.Path();
         final android.graphics.RectF rect = new android.graphics.RectF();
         Frame() { super(a); edge.setStyle(android.graphics.Paint.Style.STROKE); edge.setStrokeWidth(k.dp(3)); edge.setStrokeCap(android.graphics.Paint.Cap.ROUND); setWillNotDraw(false); }
+        /** Measured on the whole screen: until it is first shown, this view has no size of its own. */
         android.graphics.RectF rect() {
-            if (lay.landscape) { rect.set(lay.panelW + k.dp(36), lay.top + k.dp(24), getWidth() - k.dp(90), getHeight() - lay.bottom - k.dp(24)); return rect; }
-            float top = lay.top + k.dp(132), bottom = getHeight() - Math.max(lay.sheet, k.dp(200)) - k.dp(20);
-            rect.set(k.dp(28), top, getWidth() - k.dp(28), Math.max(top + k.dp(120), bottom)); return rect;
+            int width = root.getWidth(), height = root.getHeight();
+            if (lay.landscape) { rect.set(lay.panelW + k.dp(36), lay.top + k.dp(24), width - lay.right - k.dp(90), height - lay.bottom - k.dp(36)); return rect; }
+            // Under the town search, and above the sheet with what floats on it: the location button and the map's credit.
+            float top = lay.top + k.dp(76), bottom = height - lay.bottom - k.dp(8) - (sheetFull > 0 ? sheetFull : k.dp(200)) - k.dp(66);
+            rect.set(k.dp(28), top, width - k.dp(28), Math.max(top + k.dp(120), bottom)); return rect;
         }
         protected void onDraw(android.graphics.Canvas c) {
             android.graphics.RectF r = rect(); float rad = k.dp(18), arm = k.dp(26);
@@ -112,18 +124,32 @@ final class AreaPicker {
         LatLng t = map.getCameraPosition().target;
         int[] hits = towns.query(q, t.getLatitude(), t.getLongitude(), 5);
         for (int h : hits) { double la = towns.lat[h], lo = towns.lon[h];
-            townResults.addView(tk.listRow(IconDrawable.PIN, SearchPanel.highlight(towns.names[h], q, k.t.palette.accent), null, null, () -> { host.hideKeyboard(); townField.setText(""); map.animateCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(la, lo), 10.4), 1000); })); }
+            townResults.addView(tk.listRow(IconDrawable.PIN, SearchPanel.highlight(towns.names[h], q, k.t.palette.accent), null, null, () -> { host.hideKeyboard(); townField.setText(""); look(la, lo); })); }
         townResults.setVisibility(hits.length == 0 ? View.GONE : View.VISIBLE);
     }
 
     // ---------------------------------------------------------------- opening and closing
     /** The frame and town search show only while choosing; the download squares leave the map with them. */
     void show(boolean selecting) {
-        frame.setVisibility(selecting ? View.VISIBLE : View.GONE); Gabi.show(top, selecting, -k.dp(14));
+        frame.setVisibility(selecting ? View.VISIBLE : View.GONE); Gabi.show(top, selecting, -k.dp(14)); sheetFull = 0;
         if (!selecting) { GeoJsonSource cells = host.cells(); if (cells != null) cells.setGeoJson(MapStyle.empty()); }
     }
-    /** The frame follows the sheet and the screen's layout. */
-    void invalidate() { frame.invalidate(); }
+    /** The screen's layout changed (bars, rotation): so does the frame, and what's under it. */
+    void relayout() { frame.invalidate(); reselectSoon(); }
+    private static final double ZOOM = 10.4;
+    /** Move the map so this spot is in the middle of the frame. */
+    void look(double lat, double lon) { map.animateCamera(CameraUpdateFactory.newLatLngZoom(framed(lat, lon, ZOOM), ZOOM), 1000); }
+    /** The middle of the map that puts a spot in the middle of the frame, which sits higher than the middle of the screen. */
+    private LatLng framed(double lat, double lon, double zoom) {
+        android.graphics.RectF r = frame.rect();
+        double[] at = offset(lat, lon, root.getWidth() / 2d - r.centerX(), root.getHeight() / 2d - r.centerY(), 512 * a.getResources().getDisplayMetrics().density * Math.pow(2, zoom));
+        return new LatLng(at[0], at[1]);
+    }
+    /** The point {@code dx, dy} pixels right of and below a spot, on a map whose whole world is {@code world} pixels wide. */
+    static double[] offset(double lat, double lon, double dx, double dy, double world) {
+        double y = (1 - Math.log(Math.tan(Math.PI / 4 + Math.toRadians(lat) / 2)) / Math.PI) / 2 + dy / world;
+        return new double[]{Math.toDegrees(Math.atan(Math.sinh(Math.PI * (1 - 2 * y)))), lon + dx / world * 360};
+    }
     /** The rider's spot: the current fix, else the phone's last known location, else null. */
     double[] whereAmI() {
         if (s.fixAt > 0) return new double[]{s.lat, s.lon};
@@ -149,16 +175,16 @@ final class AreaPicker {
     /** Frame the rider's spot: a known location now, else a quick fix if location is allowed, else the whole country. */
     void center(double[] at) {
         if (map == null) return;
-        double[] h = at != null ? at : whereAmI();
-        map.animateCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(h == null ? new LatLng(12.3, 122.6) : new LatLng(h[0], h[1]))
-            .zoom(h == null ? 5.2 : 10.4).tilt(0).bearing(0).padding(0, 0, 0, 0).build()), 900);
+        double[] h = at != null ? at : whereAmI(); double zoom = h == null ? 5.2 : ZOOM;
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder(map.getCameraPosition()).target(h == null ? framed(12.3, 122.6, zoom) : framed(h[0], h[1], zoom))
+            .zoom(zoom).tilt(0).bearing(0).padding(0, 0, 0, 0).build()), 900);
         if (h != null || at != null) return;
         if (!Here.allowed(a)) return;
         android.location.LocationManager lm = (android.location.LocationManager)a.getSystemService(Activity.LOCATION_SERVICE);
         String provider = lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER) ? android.location.LocationManager.NETWORK_PROVIDER : android.location.LocationManager.GPS_PROVIDER;
         android.os.CancellationSignal stop = new android.os.CancellationSignal(); ui.postDelayed(stop::cancel, 15000);
         try { androidx.core.location.LocationManagerCompat.getCurrentLocation(lm, provider, stop, a.getMainExecutor(), loc -> {
-            if (loc != null && !a.isDestroyed() && host.selecting() && map != null) map.animateCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(loc.getLatitude(), loc.getLongitude()), 10.4), 1000); }); }
+            if (loc != null && !a.isDestroyed() && host.selecting() && map != null) look(loc.getLatitude(), loc.getLongitude()); }); }
         catch (SecurityException ignored) {}
     }
     /** Close: back to the map, unless there's no map at all yet. */
@@ -187,9 +213,9 @@ final class AreaPicker {
         LatLng a1 = pr.fromScreenLocation(new android.graphics.PointF(r.left, r.top)), b = pr.fromScreenLocation(new android.graphics.PointF(r.right, r.bottom)), m = pr.fromScreenLocation(new android.graphics.PointF(r.centerX(), r.centerY()));
         double minLat = Math.min(a1.getLatitude(), b.getLatitude()), maxLat = Math.max(a1.getLatitude(), b.getLatitude()), minLon = Math.min(a1.getLongitude(), b.getLongitude()), maxLon = Math.max(a1.getLongitude(), b.getLongitude());
         if (catalog == null) catalog = AreaStore.cached(a);
-        selection = AreaStore.select(catalog, minLat, minLon, maxLat, maxLon, m.getLatitude(), m.getLongitude());
-        ArrayList<double[]> boxes = new ArrayList<>(); for (AreaStore.Cell c : selection.cells) boxes.add(c.box);
-        GeoJsonSource cells = host.cells(); if (cells != null) cells.setGeoJson(MapStyle.boxes(boxes));
+        middle = new double[]{m.getLatitude(), m.getLongitude()};
+        selection = AreaStore.select(catalog, minLat, minLon, maxLat, maxLon, middle[0], middle[1]);
+        GeoJsonSource cells = host.cells(); if (cells != null) cells.setGeoJson(MapStyle.boxes(AreaStore.boxes(selection.cells)));
         selKm.setText(selection.kmLabel());
         boolean empty = selection.cells.isEmpty(); long free = AreaStore.free(a); boolean full = !empty && !selection.fits(free);
         Gabi.Palette p = k.t.palette;
@@ -203,15 +229,14 @@ final class AreaPicker {
     }
     private void finish(AreaStore.Unfinished u) {
         selTitle.setText("Finish downloading?"); selKm.setText(u.name); selSize.setText(u.percent + "% is on your phone already. Move the map to choose another area."); selSize.setTextColor(k.t.palette.muted);
-        ArrayList<double[]> boxes = new ArrayList<>(); for (AreaStore.Cell c : u.cells) boxes.add(c.box);
-        GeoJsonSource cells = host.cells(); if (cells != null) cells.setGeoJson(MapStyle.boxes(boxes));
+        GeoJsonSource cells = host.cells(); if (cells != null) cells.setGeoJson(MapStyle.boxes(AreaStore.boxes(u.cells)));
         selBtn.setText("Continue · " + AreaStore.size(u.left) + " left"); selBtn.setAlpha(1f); selBtn.setOnClickListener(v -> AreaStore.download(a, catalog, u.cells, u.name, u.home, null));
     }
     private void download() {
         if (selection == null || selection.cells.isEmpty() || !selection.fits(AreaStore.free(a))) { Gabi.shake(selBtn); return; }
-        String name = selection.label.isEmpty() ? "My area" : selection.label.equals(AreaStore.COUNTRY) ? selection.label : selection.label + " area";
-        LatLng m = map.getCameraPosition().target;
-        AreaStore.download(a, catalog, selection.cells, name, new double[]{m.getLatitude(), m.getLongitude()}, null);
+        String name = selection.label.isEmpty() ? "My area" : selection.label.equals(AreaStore.COUNTRY) ? selection.label : selection.label + AreaNames.SUFFIX;
+        name = AreaNames.of(name, AreaStore.boxes(selection.cells));
+        AreaStore.download(a, catalog, selection.cells, name, middle, null);
     }
     /** Download progress on the frame's sheet, while choosing. */
     void onArea(AreaStore.State st) {

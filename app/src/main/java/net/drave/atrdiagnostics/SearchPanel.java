@@ -56,6 +56,8 @@ final class SearchPanel {
         return l.size() > n ? new ArrayList<>(l.subList(0, n)) : l;
     }
     void hint(String text) { field.setHint(text); }
+    /** Search for this. */
+    void look(String name) { field.setText(name); field.setSelection(field.length()); }
     /** An empty field, for a new search (a stop for the trip). */
     void clear() { field.setText(""); }
     private void spot(String name, String sub, double lat, double lon) { spots.add(new Spot(name, sub, lat, lon)); }
@@ -113,7 +115,7 @@ final class SearchPanel {
     /** Full width in portrait; in landscape a left column, clear of the system bars and keyboard. */
     void layout(HomeLayout lay) {
         FrameLayout.LayoutParams sp = (FrameLayout.LayoutParams)panel.getLayoutParams(); sp.width = lay.landscape ? lay.panelW + k.dp(28) : -1; sp.gravity = Gravity.START; panel.requestLayout();
-        panel.setPadding(k.dp(14), lay.top + k.dp(8), k.dp(14), Math.max(lay.bottom, lay.ime));
+        panel.setPadding(lay.left + k.dp(14), lay.top + k.dp(8), k.dp(14), Math.max(lay.bottom, lay.ime));
     }
     /** Slide the search in over the map, keyboard up, and search what's in the field. */
     void open() {
@@ -242,6 +244,7 @@ final class SearchPanel {
             JSONArray rec = host.recents();
             for (int i = 0; i < rec.length() && i < 6; i++) { JSONObject o = rec.optJSONObject(i); double la = o.optDouble("lat"), lo = o.optDouble("lon"); String n = branchName(Lots.renamed(o.optString("name")), la, lo);
                 results.addView(rk.listRow(IconDrawable.CLOCK, n, "Recent search", Gabi.distance(GeoMath.distance(fromLat, fromLon, la, lo)), () -> host.choose(la, lo, n))); }
+            results.addView(rk.listRow(IconDrawable.SHARE, "Find it in Google Maps", "Tap Share › Daanvia there, or copy the link and come back", null, () -> openGoogle("")));
             results.addView(rk.listRow(IconDrawable.LOC, "Choose on the map", "Long-press anywhere to drop a pin", null, () -> { host.close(); host.notice("Long-press the map where you want to go"); }));
         } else if (hits.length == 0 && !anySaved && kept.isEmpty()) {
             if (q.trim().length() >= 3) results.addView(waiting(IconDrawable.SEARCH, "Searching online…"));
@@ -349,9 +352,11 @@ final class SearchPanel {
     private View googleRow(String q) {
         return rk.listRow(IconDrawable.SEARCH, "Find “" + q.trim() + "” in Google Maps", "Newer places. Tap Share › Daanvia there, or copy the link and come back", null, () -> openGoogle(q));
     }
-    private void openGoogle(String q) {
+    /** Google Maps, at the search for {@code q}; just opened when that's empty. */
+    void openGoogle(String q) {
         host.hideKeyboard(); googleAt = SystemClock.elapsedRealtime(); googleWall = System.currentTimeMillis();
-        try { a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=" + android.net.Uri.encode(q.trim())))); }
+        String url = q.trim().isEmpty() ? "https://www.google.com/maps" : "https://www.google.com/maps/search/?api=1&query=" + android.net.Uri.encode(q.trim());
+        try { a.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
         catch (Exception e) { googleAt = 0; host.notice("Google Maps isn’t available on this phone"); }
     }
     /** A Google Maps link or a geo: link: anything else on the clipboard (a video, a message) is not a place. */

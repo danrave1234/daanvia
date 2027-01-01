@@ -11,7 +11,7 @@ Daanvia is sold on Google Play (₱99 once, Android 10+). The website build, "Da
 - **Finds you like Google Maps**: last known spot at once, then Wi-Fi, cell and GPS fixes with a circle showing how sure it is. Directions use high-accuracy GPS.
 - **Offline routing and rerouting** with Valhalla Mobile (scooter costing), turn-by-turn voice, and a follow camera.
 - **Search** places, towns and the parking lots inside them (for example SM City Cebu › its parking), with opening hours and a live check that a lot still exists on OpenStreetMap. A place and its area work too: "chowking guadalupe".
-- **Saved places**, including places shared from Google Maps or opened from `geo:` and Maps links.
+- **Saved places**, including places shared from Google Maps or opened from `geo:` and Maps links. Directions shared from Google Maps open as a trip with the same stops.
 - **Dashboard projection**: a landscape, Carbit-style scene rendered on the phone and streamed with the hardware H.264 encoder over the PXC transport. It connects on its own when the dashboard shows its QR screen. Fit, text size and safe insets are saved per bike in Settings › Bike display.
 - **Other bikes**: displays that show an EasyConn pairing QR speak the same protocol. `BikeApp` picks the app name a display is told (its brand's first, the next only after a refusal), and unknown requests get an empty answer. Tried on a QJ Motor only; other brands are untested until a rider reports.
 - **Day and night themes** that follow the sun at the rider's position, with a manual override.

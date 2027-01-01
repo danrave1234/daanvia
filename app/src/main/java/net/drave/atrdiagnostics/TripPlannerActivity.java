@@ -20,6 +20,8 @@ public final class TripPlannerActivity extends Activity {
     private final Runnable search=this::search;
     private final java.util.concurrent.ExecutorService io=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int revision;
+    /** The planner is open, so a place shared from Google Maps is a stop for this trip (see ShareActivity). Main thread. */
+    static boolean open;
     /** Stops changed since the trip was opened or saved; Back warns once before leaving them. */
     private boolean dirty;private long backWarnedAt,replaceWarnedAt;private String replaceName;
     private static final String NO_MATCH="No downloaded match. Save a place from the map, enter coordinates, or download that area.";
@@ -51,7 +53,18 @@ public final class TripPlannerActivity extends Activity {
             if(state!=null)title.setText(state.getString("title","My ride"));
             // Back from the map with a stop picked there: the trip as it was, plus that stop.
             else{String t=getIntent().getStringExtra("title");if(t!=null)title.setText(t);if(getIntent().getBooleanExtra("added",false)&&!stops.isEmpty()){dirty=true;message("Added "+stops.get(stops.size()-1).name+". Move stops to change their order.");}}
-        }catch(Exception e){message(e.getMessage());}paint();search();
+        }catch(Exception e){message(e.getMessage());}paint();search();open=true;
+    }
+    protected void onNewIntent(Intent i){super.onNewIntent(i);String text=i.getStringExtra(ShareActivity.SHARED);if(text!=null)addShared(text);}
+    /** A place or directions shared from Google Maps while planning: their stops join this trip. */
+    private void addShared(String text){
+        ShareLinks.Place shared=ShareLinks.parse(text);if(shared==null){message("That share has no place in it. In Google Maps, open the place and tap Share.");return;}
+        message("Opening the shared place…");
+        io.execute(()->{ShareLinks.Place found=shared;if(!shared.located())try{found=ShareLinks.resolve(shared);}catch(IOException noSignal){/* stays unresolved */}ShareLinks.Place p=found;
+            main.post(()->{if(!p.located()){message("Couldn’t get the exact spot from Google Maps. Try again with signal.");return;}
+                List<TripStop> more=p.stops.isEmpty()?Collections.singletonList(new TripStop(p.name.equals(ShareLinks.UNNAMED)?"Place from Google Maps":p.name,p.lat,p.lon)):p.stops;
+                if(stops.size()+more.size()>TripStop.MAX){message("Use at most "+TripStop.MAX+" stops");return;}
+                stops.addAll(more);dirty=true;paint();message(more.size()==1?"Added "+more.get(0).name+". Move stops to change their order.":"Added "+more.size()+" stops from Google Maps.");});});
     }
     /** Search for the stop on the map, with its pins and distances, like the map's own search. The stops go along and come back. */
     private void pickOnMap(){
@@ -122,5 +135,5 @@ public final class TripPlannerActivity extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){super.onActivityResult(code,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;android.net.Uri uri=data.getData();List<TripStop> snapshot=new ArrayList<>(stops);String name=tripName();io.execute(()->{try{if(code==91){List<TripStop> imported;try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot read GPX");imported=GpxTrips.read(in);}main.post(()->{stops.clear();stops.addAll(imported);dirty=true;paint();message("Imported stops. Preview the recalculated roads before riding.");});}else if(code==92){try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("Cannot save GPX");GpxTrips.write(out,name,snapshot);}main.post(()->message("GPX saved"));}}catch(Exception e){main.post(()->message(e.getMessage()));}});}
     protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);try{out.putString("stops",TripStop.json(stops).toString());out.putString("title",tripName());}catch(JSONException ignored){}}
-    protected void onDestroy(){revision++;main.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
+    protected void onDestroy(){open=false;revision++;main.removeCallbacksAndMessages(null);io.shutdownNow();super.onDestroy();}
 }

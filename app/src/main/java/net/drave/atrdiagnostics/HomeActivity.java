@@ -116,13 +116,13 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             public boolean rideFramesRunning() { return ride.framesRunning(); }
             public int[] routePadding() {
                 int sheetH = sheet.getHeight() > 0 ? sheet.getHeight() : k.dp(330);
-                return lay.landscape ? new int[]{lay.panelW + k.dp(56), lay.top + k.dp(48), k.dp(96), lay.bottom + k.dp(48)} : new int[]{k.dp(56), lay.top + k.dp(56), k.dp(56), sheetH + lay.bottom + k.dp(36)};
+                return lay.landscape ? new int[]{lay.panelW + k.dp(56), lay.top + k.dp(48), lay.right + k.dp(96), lay.bottom + k.dp(48)} : new int[]{k.dp(56), lay.top + k.dp(56), k.dp(56), sheetH + lay.bottom + k.dp(36)};
             }
         });
         sheet = new SheetView(this, k);
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM); sp.leftMargin = sp.rightMargin = k.dp(8);
         root.addView(sheet, sp);
-        sheet.setListener(h -> { lay.sheet = h; if (picker != null) picker.invalidate(); if (lay.landscape) return; float lift = -Math.max(h, mode == Mode.RIDE ? ride.barHeight() + k.dp(8) : 0); fabs.setTranslationY(lift); attribution.setTranslationY(lift); });
+        sheet.setListener(h -> { if (lay.landscape) return; float lift = -Math.max(h, mode == Mode.RIDE ? ride.barHeight() + k.dp(8) : 0); fabs.setTranslationY(lift); attribution.setTranslationY(lift); });
         bookmarks = new Bookmarks(this);
         search = new SearchPanel(this, s, k, root, ui, worker, net, bookmarks, new SearchPanel.Host() {
             public void choose(double lat, double lon, String name) { HomeActivity.this.choose(lat, lon, name); }
@@ -149,7 +149,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         });
         resultsSheet = buildResults(); explore = buildExplore(); pinSheet = buildPin(); saveSheet = buildSave(); lotSheet = buildLot(); routeSheet = buildRoute(); parkForm = buildParkForm(); findSheet = buildFindBike(); mirrorSheet = buildAskMirror();
         setContentView(root);
-        Gabi.insets(root, (l, t, r, b, ime) -> { lay.top = t; lay.bottom = b; lay.ime = ime; layoutInsets(); });
+        Gabi.insets(root, (l, t, r, b, ime) -> { lay.left = l; lay.right = r; lay.top = t; lay.bottom = b; lay.ime = ime; layoutInsets(); });
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != laidW || b - t != laidH) { laidW = r - l; laidH = b - t; root.post(()->{layoutInsets();if(mode==Mode.ROUTE&&!s.shape.isEmpty())ui.postDelayed(()->painter.fitRoute(s.shape, destLat, destLon),200);}); } });
         sheet.swap(explore);
         mapView.getMapAsync(this::onMap);
@@ -167,8 +167,9 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private int laidW, laidH;
     private void layoutInsets() {
         int w = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels, h = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
-        lay.landscape = w > h; lay.panelW = lay.landscape ? Math.min(k.dp(420), Math.round(w * 0.42f)) : 0;
-        boolean landscape = lay.landscape; int column = landscape ? lay.panelW : -1;
+        lay.landscape = w > h;
+        boolean landscape = lay.landscape; int column = landscape ? Math.min(k.dp(420), Math.round(w * 0.42f)) : -1;
+        lay.panelW = landscape ? lay.left + column : 0;
         clockShade.getLayoutParams().height = lay.top + k.dp(18); clockShade.requestLayout();
         place(top, column, Gravity.TOP | Gravity.START, k.dp(14), lay.top + k.dp(8), landscape ? 0 : k.dp(14), 0);
         if (picker != null) place(picker.top, column, Gravity.TOP | Gravity.START, k.dp(14), lay.top + k.dp(8), landscape ? 0 : k.dp(14), 0);
@@ -178,16 +179,16 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         // During a ride a message sits just under the turn card, never over it, and clear of the buttons further down.
         if (mode == Mode.RIDE) place(notice, column, Gravity.TOP | Gravity.START, k.dp(14), lay.top + k.dp(16) + (ride.top.getHeight() > 0 ? ride.top.getHeight() : k.dp(170)), landscape ? 0 : k.dp(14), 0);
         else place(notice, column, Gravity.TOP | Gravity.START, k.dp(14), lay.top + k.dp(70), landscape ? 0 : k.dp(14), 0);
-        ((FrameLayout.LayoutParams)fabs.getLayoutParams()).bottomMargin = lay.bottom + k.dp(16); fabs.requestLayout();
+        FrameLayout.LayoutParams fp = (FrameLayout.LayoutParams)fabs.getLayoutParams(); fp.bottomMargin = lay.bottom + k.dp(16); fp.rightMargin = lay.right + k.dp(16); fabs.requestLayout();
         FrameLayout.LayoutParams ap = (FrameLayout.LayoutParams)attribution.getLayoutParams();
         ap.bottomMargin = lay.bottom + k.dp(14); ap.leftMargin = landscape ? lay.panelW + k.dp(26) : k.dp(18); attribution.requestLayout();
         search.layout(lay);
         if (landscape) { fabs.setTranslationY(0); attribution.setTranslationY(0); }
-        if (picker != null) picker.invalidate();
+        if (picker != null) picker.relayout();
     }
     private void place(View v, int width, int gravity, int left, int topMargin, int right, int bottom) {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams)v.getLayoutParams();
-        lp.width = width; lp.gravity = gravity; lp.leftMargin = left; lp.topMargin = topMargin; lp.rightMargin = right; lp.bottomMargin = bottom; v.requestLayout();
+        lp.width = width; lp.gravity = gravity; lp.leftMargin = lay.left + left; lp.topMargin = topMargin; lp.rightMargin = right; lp.bottomMargin = bottom; v.requestLayout();
     }
 
     protected void onStart() {
@@ -311,7 +312,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         map.addOnCameraMoveListener(() -> { if (mode == Mode.SELECT) picker.reselectSoon(); });
         map.addOnCameraIdleListener(() -> {
             if (mode == Mode.SELECT) { picker.reselectNow(); return; }
-            if (mode == Mode.EXPLORE || mode == Mode.PIN) { LatLng t = map.getCameraPosition().target; s.showAt(t.getLatitude(), t.getLongitude()); }
+            if (mode == Mode.EXPLORE || mode == Mode.PIN) { LatLng t = map.getCameraPosition().target; s.showAt(t.getLatitude(), t.getLongitude()); paintMapChip(); }
         });
         map.addOnCameraMoveStartedListener(reason -> {
             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) { userMovedMap = true; centerOnFix = false; if (mode == Mode.SELECT) picker.moved(); }
@@ -564,7 +565,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void onLocateFab() {
         if (mode != Mode.RIDE) { userMovedMap = false; askAccuracy(true); }
         if (mode == Mode.RIDE) { ride.recenter(); paintLocateFab(); painter.puckStale(); refresh(); return; }
-        if (mode == Mode.SELECT) { double[] h = picker.whereAmI(); if (h != null) map.animateCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(h[0], h[1]), 10.4), 900); else locate(); return; }
+        if (mode == Mode.SELECT) { double[] h = picker.whereAmI(); if (h != null) picker.look(h[0], h[1]); else locate(); return; }
         if (s.fixAt > 0 && map != null) map.animateCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder().target(new LatLng(s.lat, s.lon)).zoom(15.5).tilt(0).bearing(0).build()), 900);
         else { centerOnFix = true; if (Here.allowed(this) && here.enabled()) notice("Finding your location…"); }
         locate();
@@ -579,13 +580,14 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             // The first fixes are often rough (Wi-Fi, an old spot). Keep the rider in view while they sharpen, until the map is touched.
             if (!userMovedMap && SystemClock.elapsedRealtime() < settleUntil) {
                 LatLng t = map.getCameraPosition().target;
-                if (GeoMath.distance(t.getLatitude(), t.getLongitude(), s.lat, s.lon) > Math.max(25, s.accuracy * 0.5)) map.animateCamera(CameraUpdateFactory.newLatLng(new LatLng(s.lat, s.lon)), 700);
+                if (mode != Mode.SELECT && GeoMath.distance(t.getLatitude(), t.getLongitude(), s.lat, s.lon) > Math.max(25, s.accuracy * 0.5)) map.animateCamera(CameraUpdateFactory.newLatLng(new LatLng(s.lat, s.lon)), 700);
             }
             return;
         }
         centerOnFix = false; settleUntil = SystemClock.elapsedRealtime() + 45000;
         // Choosing a map area frames the rider's surroundings; everywhere else zooms to street level.
-        double zoom = mode == Mode.SELECT ? 10.4 : Math.max(15, map.getCameraPosition().zoom);
+        if (mode == Mode.SELECT) { picker.look(s.lat, s.lon); return; }
+        double zoom = Math.max(15, map.getCameraPosition().zoom);
         map.animateCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder().target(new LatLng(s.lat, s.lon)).zoom(zoom).tilt(0).bearing(0).build()), 900);
     }
 
@@ -612,6 +614,19 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (st.running) downloadChip(st);
         else if (st.finished) { if (AreaStore.announce(st)) notice(st.name + " is ready to use offline"); refresh(); }
         else if (st.error != null) { if (!st.automatic) notice(st.error); refresh(); }
+    }
+    /** The chip names the map on the phone: the area's own name, or in one spanning several cities the town on screen. */
+    private String mapName() {
+        CameraPosition c = s.wideRegion && map != null && search.towns != null ? map.getCameraPosition() : null;
+        String town = c == null || c.zoom < 9 || !s.inRegion(c.target.getLatitude(), c.target.getLongitude()) ? null : Branches.town(c.target.getLatitude(), c.target.getLongitude(), search.towns);
+        return town == null ? s.regionName : town;
+    }
+    private void paintMapChip() {
+        AreaStore.State dl = AreaStore.state();
+        if (dl != null && dl.running) downloadChip(dl);
+        else if (s.noMap) dotChip(regionChip, "No map downloaded", MUTED);
+        else if (!s.ready) dotChip(regionChip, "Getting the map ready…", MUTED);
+        else dotChip(regionChip, mapName(), OK);
     }
     private void downloadChip(AreaStore.State st) { dotChip(regionChip, (st.automatic ? "Updating map · " : "Downloading · ") + st.percent() + "%", ACCENT); }
     /** A newer Daanvia is on GitHub: offer it once per launch, never mid-ride. */
@@ -728,13 +743,26 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             ui.post(() -> {
                 if (isDestroyed()) return;
                 if (r.located()) useShared(r, ride);
+                else if (!r.name.equals(ShareLinks.UNNAMED) && !s.active) { go(Mode.SEARCH); search.look(r.name); notice("Couldn’t get the exact spot from Google Maps. Pick it here, or share it again with signal."); }
                 else notice("Couldn’t open that link. Try again with signal, or press and hold the map to pin it.");
             });
         });
     }
     private void useShared(ShareLinks.Place p, boolean ride) {
-        String name = p.name.equals("Shared place") ? "" : p.name;
+        if (!p.stops.isEmpty()) { useDirections(p.stops); return; }
+        String name = p.name.equals(ShareLinks.UNNAMED) ? "" : p.name;
         if (ride) choose(p.lat, p.lon, name.isEmpty() ? "Place from Google Maps" : name); else openSave(name, p.lat, p.lon);
+    }
+    /** Directions shared from Google Maps: their stops in the same order, on roads Daanvia picks from where the rider is. */
+    private void useDirections(List<TripStop> stops) {
+        if (s.active) { notice("End the ride before changing its stops"); return; }
+        if (pickStops != null) {
+            List<TripStop> all = new ArrayList<>(pickStops); all.addAll(stops);
+            if (all.size() > TripStop.MAX) { notice("Use at most " + TripStop.MAX + " stops"); return; }
+            finishPicking(all); return;
+        }
+        openTrip(stops, "Trip to " + stops.get(stops.size() - 1).name);
+        notice(stops.size() + " stops from Google Maps. Daanvia picks the roads, starting where you are.", null, null, 6000);
     }
     private void hideKeyboard() { ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(root.getWindowToken(), 0); }
     private void showKeyboard(View v) { ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(v, 0); }
@@ -1271,7 +1299,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         ui.postDelayed(() -> {
             if (map == null || mode != Mode.RESULTS) return;
             int sheetH = sheet.getHeight() > 0 ? sheet.getHeight() : k.dp(330);
-            int[] pad = lay.landscape ? new int[]{lay.panelW + k.dp(56), lay.top + k.dp(56), k.dp(56), lay.bottom + k.dp(56)} : new int[]{k.dp(56), lay.top + k.dp(56), k.dp(56), sheetH + lay.bottom + k.dp(40)};
+            int[] pad = lay.landscape ? new int[]{lay.panelW + k.dp(56), lay.top + k.dp(56), lay.right + k.dp(56), lay.bottom + k.dp(56)} : new int[]{k.dp(56), lay.top + k.dp(56), k.dp(56), sheetH + lay.bottom + k.dp(40)};
             try {
                 if (framed == 1 && s.fixAt == 0) map.animateCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(near.get(0).lat, near.get(0).lon), 15.5), 800);
                 else map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), pad[0], pad[1], pad[2], pad[3]), 800);
@@ -1302,7 +1330,10 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void addPickedStop(double lat, double lon, String name) {
         List<TripStop> stops = new ArrayList<>(pickStops);
         if (stops.size() >= TripStop.MAX) { notice("Use at most 20 stops"); return; }
-        stops.add(new TripStop(name, lat, lon)); pickStops = null; search.hint("Search a place"); resultsShown = null;
+        stops.add(new TripStop(name, lat, lon)); finishPicking(stops);
+    }
+    private void finishPicking(List<TripStop> stops) {
+        pickStops = null; search.hint("Search a place"); resultsShown = null;
         hideKeyboard(); go(Mode.EXPLORE); openPlanner(stops, true);
     }
     private void openPlanner(List<TripStop> stops, boolean added) {
@@ -1376,11 +1407,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (mode == Mode.SELECT && s.ready && areaDone != null && areaDone.finished && shownRegion == s.regionVersion && AreaStore.announce(areaDone)) { go(Mode.EXPLORE); notice(areaDone.name + " is ready to use offline"); }
         syncBack();
         suggestOutside();
-        AreaStore.State dl = AreaStore.state();
-        if (dl != null && dl.running) downloadChip(dl);
-        else if (s.noMap) dotChip(regionChip, "No map downloaded", MUTED);
-        else if (!s.ready) dotChip(regionChip, "Getting the map ready…", MUTED);
-        else dotChip(regionChip, s.regionName, OK);
+        paintMapChip();
         String model = savedModel();
         bikeChip.setVisibility(BikeUse.on(this) || StreamService.navigationActive || StreamService.mirroring ? View.VISIBLE : View.GONE);
         if (StreamService.mirroring) dotChip(bikeChip, "Your screen is on the bike", OK);
@@ -1572,14 +1599,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if(i.hasExtra("trip")){String raw=i.getStringExtra("trip"), name=i.getStringExtra("trip_name");i.removeExtra("trip");try{openTrip(TripStop.parse(raw),name==null?"My ride":name);}catch(Exception e){notice("Could not open trip: "+e.getMessage());}return;}
         if (i.getBooleanExtra("demo", false)) { i.removeExtra("demo"); demo(); return; }
         if (i.getBooleanExtra("select_area", false)) { i.removeExtra("select_area"); if (map != null) picker.open(null); else ui.postDelayed(() -> picker.open(null), 600); return; }
-        String text = null;
-        if (Intent.ACTION_SEND.equals(i.getAction())) {
-            CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT); text = t == null ? null : t.toString();
-            String subject = i.getStringExtra(Intent.EXTRA_SUBJECT);
-            if (text != null && subject != null && !text.contains(subject)) text = subject + "\n" + text;
-        } else if (Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) text = i.getData().toString();
-        if (text == null) return;
-        setIntent(new Intent(this, HomeActivity.class));
+        String text = i.getStringExtra(ShareActivity.SHARED); if (text == null) return;
+        i.removeExtra(ShareActivity.SHARED);
         boolean ride = search.fromGoogle() && !s.active; search.forgetGoogle();
         openShared(text, ride);
     }

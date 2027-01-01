@@ -93,6 +93,8 @@ public final class NavSession {
     public volatile List<Region> regions=Collections.emptyList();public volatile String regionId="";public volatile int regionVersion;
     public double minLat,maxLat,minLon,maxLon;
     public volatile String regionName="Offline region";public volatile double[] demoFrom={10.3157,123.8854},demoTo={10.2934,123.9019};public volatile String demoName="Practice ride";
+    /** The shown area spans several cities, so its name says little about what's on screen. */
+    volatile boolean wideRegion;
     public volatile double[] home;public double homeLat(){return home!=null?home[0]:ready?(minLat+maxLat)/2:lat;}public double homeLon(){return home!=null?home[1]:ready?(minLon+maxLon)/2:lon;}
     public float insetLeft,insetTop,insetRight,insetBottom,textScale=1;public String layout="Map focus";
     /** The bike display's cards and arrow, as fractions of its visible area (x, y, width, height), saved per bike so they can sit clear of that bike's own gauges. */
@@ -174,7 +176,8 @@ public final class NavSession {
     private static Region region(JSONObject j,String asset,File dir)throws JSONException{
         JSONArray b=j.getJSONArray("bounds");double[] bounds={b.getDouble(0),b.getDouble(1),b.getDouble(2),b.getDouble(3)};JSONArray a=j.optJSONArray("areas");double[][] areas=null;
         if(a!=null){areas=new double[a.length()][];for(int i=0;i<a.length();i++){JSONArray x=a.getJSONArray(i);areas[i]=new double[]{x.getDouble(0),x.getDouble(1),x.getDouble(2),x.getDouble(3)};}}
-        return new Region(j.getString("id"),j.optString("display_name",j.optString("name",j.getString("id"))),bounds,areas,asset,dir,j.optString("generation"),Collections.emptyList());}
+        String name=AreaNames.of(j.optString("display_name",j.optString("name",j.getString("id"))),areas==null?Collections.singletonList(bounds):Arrays.asList(areas));
+        return new Region(j.getString("id"),name,bounds,areas,asset,dir,j.optString("generation"),Collections.emptyList());}
     /** Packs unpacked in app storage (downloaded, or copied from a Play asset pack), then packs copied over USB to Android/data/…/files/regions, then the APK's own. The first copy of an id wins. */
     private List<Region> discover(){ArrayList<Region> list=new ArrayList<>();HashSet<String> ids=new HashSet<>();
         for(File base:new File[]{new File(context.getFilesDir(),"regions"),context.getExternalFilesDir("regions")}){File[] dirs=base==null?null:base.listFiles();if(dirs==null)continue;Arrays.sort(dirs);
@@ -193,7 +196,7 @@ public final class NavSession {
     private void display(Region r)throws Exception{
         JSONObject region=new JSONObject(text(r,"region.json"));
         JSONArray parkingList=new JSONArray(text(r,"parking.json"));
-        minLon=r.bounds[0];minLat=r.bounds[1];maxLon=r.bounds[2];maxLat=r.bounds[3];regionName=r.name;
+        minLon=r.bounds[0];minLat=r.bounds[1];maxLon=r.bounds[2];maxLat=r.bounds[3];regionName=r.name;wideRegion=AreaNames.big(Arrays.asList(r.areas));
         JSONObject demo=region.optJSONObject("demo");if(demo!=null){JSONArray f=demo.getJSONArray("from"),t=demo.getJSONArray("to");demoFrom=new double[]{f.getDouble(0),f.getDouble(1)};demoTo=new double[]{t.getDouble(0),t.getDouble(1)};demoName=demo.optString("name",demoName).replaceFirst("^Demo to ","");/* areas downloaded before 1.0.2 */}JSONArray hc=region.optJSONArray("home");home=hc!=null?new double[]{hc.getDouble(0),hc.getDouble(1)}:null;
         MapCells map=MapCells.open(home(r),source(r));cells=map;cellsVersion++;if(map!=null){roadIndex=new RoadTiles.Index(map);roadsFor=r;}else if(!active)roadIndex=new RoadTiles.Index();/* mid-ride the old roads stay until the next area's are ready (see followArea) */if(!active)places=Places.EMPTY;parking=parkingList;mergeSavedParking();
         shown=r;regionId=r.id;regionVersion++;context.getSharedPreferences("offline-region",0).edit().putString("shown",r.id).apply();
@@ -346,10 +349,8 @@ public final class NavSession {
             // A ride picked up after the phone closed the app goes through a point ahead on the route the rider chose.
             if(via!=null)try{response=request(region,a,b,via,stops,c,d,false);}catch(Throwable viaFailed){android.util.Log.w("Daanvia","Route through the chosen road failed",viaFailed);}
             if(response==null&&stops.size()>1){
-                try{response=request(region,a,b,null,stops,c,d,false);}
-                catch(Throwable first){fellBack=true;
-                    try{response=request(region,a,b,null,toRoads(stops),c,d,false);}
-                    catch(Throwable second){response=request(region,a,b,null,stops,c,d,true);usedPrivate=true;}}
+                try{response=visiting(region,a,b,stops,0,false);}
+                catch(Throwable first){fellBack=true;fallbackPrivate=false;response=fallback(region,a,b,stops,first);usedPrivate=fallbackPrivate;}
             }else if(response==null){
                 try{response=routeBetween(region,a,b,c,d);}
                 catch(Throwable first){fellBack=true;fallbackPrivate=false;response=fallback(region,a,b,c,d,first);usedPrivate=fallbackPrivate;}
@@ -410,6 +411,21 @@ public final class NavSession {
         if(via!=null)locations.put(new JSONObject().put("lat",via[0]).put("lon",via[1]).put("type","through"));
         if(stops.isEmpty())locations.put(new JSONObject().put("lat",c).put("lon",d).put("type","break"));else for(TripStop stop:stops)locations.put(stop.json());
         return avoiding(region,RouteRequest.through(locations,false,anyAccess),a,b);}
+    /** A route from the rider through every stop, leaving from any road within {@code near} metres of them (0: the closest). */
+    private JSONObject visiting(Region region,double a,double b,List<TripStop> stops,int near,boolean anyAccess)throws Exception{
+        JSONArray locations=new JSONArray().put(new JSONObject().put("lat",a).put("lon",b).put("type","break"));for(TripStop stop:stops)locations.put(stop.json());
+        JSONObject req=RouteRequest.through(locations,false,anyAccess);return avoiding(region,near>0?RouteRequest.startingWithin(req,near):req,a,b);}
+    /**
+     * The same way out for a trip with several stops as {@link #fallback(Region,double,double,double,double,Throwable)} has for
+     * one: the rider may be on a scrap of road (a compound, a parking aisle), or a stop may be, or both; access rules are
+     * only dropped when nothing else works.
+     */
+    private JSONObject fallback(Region region,double a,double b,List<TripStop> stops,Throwable first)throws Throwable{
+        try{return visiting(region,a,b,stops,100,false);}catch(Throwable ignored){}
+        List<TripStop> roads=toRoads(stops);
+        for(int near:new int[]{0,100})try{return visiting(region,a,b,roads,near,false);}catch(Throwable ignored){}
+        for(int near:new int[]{0,100})try{JSONObject r=visiting(region,a,b,stops,near,true);fallbackPrivate=true;return r;}catch(Throwable ignored){}
+        throw first;}
     /** Each stop moved to the nearest public road within 300 m, keeping its name; a stop with none stays where it is. */
     private List<TripStop> toRoads(List<TripStop> stops){List<TripStop> out=new ArrayList<>();
         for(TripStop stop:stops){List<double[]> near=nearestRoads(stop.lat,stop.lon,1,300);out.add(near.isEmpty()?stop:new TripStop(stop.name,near.get(0)[0],near.get(0)[1]));}return out;}

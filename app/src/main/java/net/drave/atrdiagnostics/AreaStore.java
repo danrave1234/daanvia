@@ -103,6 +103,7 @@ public final class AreaStore {
         boolean country = w > 500 && out.size() * 2 > cat.cells.size();
         return new Selection(out, bytes(cat, out), w, h, country ? COUNTRY : middle == null ? "" : middle.label);
     }
+    static List<double[]> boxes(List<Cell> cells) { ArrayList<double[]> out = new ArrayList<>(); for (Cell c : cells) out.add(c.box); return out; }
     /** Room a download of this size takes once unpacked: 2.4 to 2.5 times as much, measured on single islands and on the whole country. */
     static long unpacked(long download) { return download * 26 / 10; }
     static long free(Context c) { return c.getFilesDir().getUsableSpace(); }
@@ -170,10 +171,11 @@ public final class AreaStore {
         /** The boxes of the cells it was made of, [minLon, minLat, maxLon, maxLat], and its home point [lat, lon] (null if none). */
         public final List<double[]> boxes = new ArrayList<>(); public final double[] home;
         Area(File dir, JSONObject r) throws JSONException {
-            this.dir = dir; id = r.getString("id"); name = r.optString("display_name", id); built = r.optString("built");
+            this.dir = dir; id = r.getString("id"); built = r.optString("built");
             JSONArray b = r.getJSONArray("bounds"); bounds = new double[]{b.getDouble(0), b.getDouble(1), b.getDouble(2), b.getDouble(3)};
             ArrayList<String> c = new ArrayList<>(); JSONArray a = r.optJSONArray("cells"); if (a != null) for (int i = 0; i < a.length(); i++) c.add(a.getString(i)); cells = c;
             JSONArray x = r.optJSONArray("areas"); if (x != null) for (int i = 0; i < x.length(); i++) { JSONArray q = x.optJSONArray(i); if (q != null && q.length() == 4) boxes.add(new double[]{q.optDouble(0), q.optDouble(1), q.optDouble(2), q.optDouble(3)}); }
+            name = AreaNames.of(r.optString("display_name", id), boxes);
             JSONArray h = r.optJSONArray("home"); home = h != null && h.length() == 2 ? new double[]{h.optDouble(0), h.optDouble(1)} : null;
         }
         public long diskBytes() { return AreaStore.diskBytes(dir); }
@@ -361,7 +363,7 @@ public final class AreaStore {
     /** A new area whose download was cut off, to go on with. */
     static final class Unfinished {
         final String name; final List<Cell> cells; final double[] home; final long percent, left;
-        Unfinished(JSONObject p, List<Cell> cells) { name = p.optString("name"); this.cells = cells; JSONArray h = p.optJSONArray("home"); home = h == null ? null : new double[]{h.optDouble(0), h.optDouble(1)}; percent = percent(p); left = p.optLong("total") - p.optLong("done"); }
+        Unfinished(JSONObject p, List<Cell> cells) { name = AreaNames.of(p.optString("name"), boxes(cells)); this.cells = cells; JSONArray h = p.optJSONArray("home"); home = h == null ? null : new double[]{h.optDouble(0), h.optDouble(1)}; percent = percent(p); left = p.optLong("total") - p.optLong("done"); }
     }
     /** The area a rider's download was cut off in; null without one, or when the maps have been rebuilt since. */
     static Unfinished unfinished(File root, Catalog cat) {
