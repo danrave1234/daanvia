@@ -215,7 +215,8 @@ Release notes:
   </en-US>
   ```
 
-Release 1.0.4 (91), built 2027-01-01, for internal testing first: the owner rides with it on the QJ before closed testers get
+Release 1.0.4 (91), built 2027-01-01. Live on internal testing since 2027-01-02, 12:14 AM (one warning, the missing native
+debug symbols, as before). Internal testing comes first: the owner rides with it on the QJ before closed testers get
 it. It carries the trip planner, the Google Maps links, the download square and the link to other brands' displays. A 1.0.4
 (90) with only the last of these was built the same evening and never uploaded. It asks for nothing new, so the Data safety
 form stays the same. The notes name no brand, because none but the QJ has been tried. Release notes:
