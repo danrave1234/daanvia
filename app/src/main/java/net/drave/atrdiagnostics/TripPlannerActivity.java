@@ -81,7 +81,7 @@ public final class TripPlannerActivity extends Activity {
         try{String[] xy=q.split(",");if(xy.length==2)result(new TripStop("Map coordinates",Double.parseDouble(xy[0].trim()),Double.parseDouble(xy[1].trim())),"Add these coordinates");}catch(IllegalArgumentException ignored){}
         // The place index is built once, off the main thread; the search runs again when it's ready.
         NavSession.Places places=s.places;
-        if(indexedPlaces!=places){if(!indexing){indexing=true;io.execute(()->{SearchIndex built=new SearchIndex(places.names,places.lat,places.lon);main.post(()->{indexing=false;index=built;indexedPlaces=places;if(!isFinishing())search();});});}return;}
+        if(indexedPlaces!=places){if(!indexing){indexing=true;io.execute(()->{SearchIndex built=places.index();main.post(()->{indexing=false;index=built;indexedPlaces=places;if(!isFinishing())search();});});}return;}
         for(int i:index.query(q,s.lat,s.lon,6))result(new TripStop(index.names[i],index.lat[i],index.lon[i]),"Downloaded map · "+Gabi.distance(GeoMath.distance(s.lat,s.lon,index.lat[i],index.lon[i]))+" from start");
         if(results.getChildCount()==0)message(NO_MATCH);else if(NO_MATCH.contentEquals(status.getText()))status.setText("");
     }

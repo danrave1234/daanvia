@@ -17,5 +17,9 @@ public class BranchesTest {
         assertEquals(2,idx.copies("jollibee"));assertEquals(1,idx.copies("SM City Cebu"));
         // the same mall mapped twice, 300 m apart, is one place, not a chain
         SearchIndex mall=new SearchIndex(Arrays.asList("Glorietta","Glorietta"),new double[]{14.5510,14.5537},new double[]{121.0245,121.0245});
-        assertEquals(1,mall.copies("Glorietta"));}
+        assertEquals(1,mall.copies("Glorietta"));
+        SearchIndex three=new SearchIndex(Arrays.asList("Jollibee","Jollibee","JOLLIBEE","Jollibee"),new double[]{14.55,14.58,10.31,14.5502},new double[]{121.02,121.05,123.9,121.02});
+        assertEquals("three far apart, however they are written; the fourth is the first one again",3,three.copies("jollibee"));assertEquals(3,three.names.length);}
+    @Test public void namesFoldTheSameWithAndWithoutAccents(){
+        for(String[] x:new String[][]{{"Osmeña Blvd.","osmena blvd"},{"  SM  City--Cebu (Main) ","sm city cebu main"},{"7-Eleven","7 eleven"},{"Café 24/7","cafe 24 7"},{"!!",""},{"",""},{"St. Mary's","st mary s"},{"Piñan–Polanco","pinan polanco"}})assertEquals(x[1],SearchIndex.fold(x[0]));}
 }

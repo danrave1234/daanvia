@@ -28,10 +28,33 @@ Measured 19 Oct 2026 against Geofabrik `philippines-261018.osm.pbf` (611 MB, MD5
 **No.**
 
 - **Size.** A nationwide APK would be about 450 MB to download. On the phone it would take about 1 GB, because the graph tar is also copied out of the APK into app storage. That is far above Google Play's base download limit.
-- **Memory.** This is the real blocker. `NavSession` reads `roads.geojson` whole into a String, parses every road into memory, and hands the same String to MapLibre. Luzon (317 MB), Visayas (121 MB) and Mindanao (190 MB) cannot fit a normal Android heap, and Metro Manila (72 MB) is already risky.
+- **Memory.** This was the real blocker until 1.0.3 (see the next section). `NavSession` read `roads.geojson` whole into a String, parsed every road into memory, and handed the same String to MapLibre. Luzon (317 MB), Visayas (121 MB) and Mindanao (190 MB) could not fit a normal Android heap, and Metro Manila (72 MB) was already risky.
 - **Graph.** The routing graph scales fine: Valhalla memory-maps the tar.
 
-Island packs therefore need the map/search format change below before they can ship. City packs of Cebu's size work with the current format.
+## Downloaded areas of any size (1.0.3)
+
+Until 1.0.2 one area could hold 60 MB of raw road data. Since 1.0.3 only the phone's free space limits it, because nothing
+is loaded for a whole area any more except its place names:
+
+- **Roads** are filed in squares of about 2 km (`RoadTiles`), a dozenth of their GeoJSON size. The bike display, street names
+  and the phone's small streets read the squares near the rider or on screen; at most about 60,000 roads stay in memory.
+- **Main roads, land and water** stay in the squares they were downloaded in (`MapCells`): in full for the ones in view from
+  zoom 11, otherwise in a light version drawn to about 30 m. Over 100 squares in view, the built-in country map takes over.
+- **Place names** load after the map and directions are ready. Search needs them all.
+- Areas from before 1.0.3 are converted once, when they are first opened.
+
+Measured 2027-01-01 with map build g20261231T105314Z, on an emulator with a 192 MB app heap:
+
+| Area | Download | On the phone | Before 1.0.3 |
+|---|---|---|---|
+| Cebu + Bohol | 41 MB | 98 MB | 196 MB |
+| Leyte + Samar and around | 47 MB | 121 MB | |
+| Nearly the whole country | 318 MB | 806 MB | not possible |
+
+- The picker counts on 2.6 times the download. The heap held 99 MB with the whole country open, and a Manila→Cebu route
+  (ferries included) took about 2 s; `max_distance` is 2,000 km for it.
+- A download notes its progress after every file (`progress.json`), so a lost connection, a closed app or Android's
+  ten-minute limit on background updates doesn't start it over.
 
 ## Recommended pack format
 
@@ -48,7 +71,7 @@ One directory per pack, named by its id.
 - **Pack layout:** three island-group packs plus Metro Manila and Metro Cebu city packs.
   - Packs may overlap. The app routes inside the smallest installed pack that holds both ends.
   - Inter-island trips fail across separate packs. With the nationwide graph, Cebu→Davao routes over a RoRo ferry (675 km).
-  - Shipping the nationwide graph (237 MB compressed) as its own optional pack enables those trips. The template's `max_distance` of 500 km for `motor_scooter` still rejects Manila→Cebu, so raise it if long trips matter.
+  - Shipping the nationwide graph (237 MB compressed) as its own optional pack enables those trips.
 
 ## How the phone gets packs (offline-first, no per-trip fees)
 

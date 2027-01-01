@@ -7,7 +7,12 @@ import org.json.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongConsumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -32,19 +37,17 @@ public final class AreaStore {
         String o = debuggable ? c.getSharedPreferences("areas", 0).getString("base", "") : "";
         return o.isEmpty() ? BASE : o;
     }
-    /** Above this much raw road data the merged area would not fit comfortably in a phone's memory. */
-    public static final long MAX_ROADS = 60L * 1024 * 1024;
-    /** Storage an automatic update leaves free. */
+    /** Storage an automatic update leaves free; the rider's own download may go down to a quarter of it. */
     private static final long SPARE = 200L * 1024 * 1024;
 
     /** A file name from the map index, used as a path in the download folder: a plain name only, never "../". */
     static String safeName(String f) throws JSONException { if (!f.matches("[A-Za-z0-9._-]+\\.zip") || f.startsWith(".")) throw new JSONException("Bad file name in the map index: " + f); return f; }
     public static final class Cell {
-        public final String id, file, sha256, label; public final double[] box; public final long bytes, roadsBytes; public final String[] needs;
+        public final String id, file, sha256, label; public final double[] box; public final long bytes; public final String[] needs;
         Cell(JSONObject o) throws JSONException {
             id = o.getString("id"); file = safeName(o.getString("file")); sha256 = o.optString("sha256"); label = o.optString("label");
             JSONArray b = o.getJSONArray("box"); box = new double[]{b.getDouble(0), b.getDouble(1), b.getDouble(2), b.getDouble(3)};
-            bytes = o.optLong("bytes"); roadsBytes = o.optLong("roads_bytes");
+            bytes = o.optLong("bytes");
             JSONArray n = o.optJSONArray("needs"); needs = new String[n == null ? 0 : n.length()]; for (int i = 0; i < needs.length; i++) needs[i] = n.getString(i);
         }
         public boolean touches(double minLat, double minLon, double maxLat, double maxLon) { return box[0] < maxLon && box[2] > minLon && box[1] < maxLat && box[3] > minLat; }
@@ -67,12 +70,15 @@ public final class AreaStore {
         String b = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
         return b.substring(0, b.lastIndexOf('/') + 1) + cat.release + "/";
     }
+    static final String COUNTRY = "Philippines";
     /** What a framed rectangle would download. */
     public static final class Selection {
-        public final List<Cell> cells; public final long bytes, roadsBytes; public final double widthKm, heightKm; public final String label;
-        Selection(List<Cell> cells, long bytes, long roads, double w, double h, String label) { this.cells = cells; this.bytes = bytes; roadsBytes = roads; widthKm = w; heightKm = h; this.label = label; }
-        public boolean tooBig() { return roadsBytes > MAX_ROADS; }
-        public String sizeLabel() { return Math.max(1, Math.round(bytes / 1048576.0)) + " MB"; }
+        public final List<Cell> cells; public final long bytes; public final double widthKm, heightKm; public final String label;
+        Selection(List<Cell> cells, long bytes, double w, double h, String label) { this.cells = cells; this.bytes = bytes; widthKm = w; heightKm = h; this.label = label; }
+        /** What the area takes on the phone once it is unpacked. */
+        public long onPhone() { return unpacked(bytes); }
+        public boolean fits(long free) { return onPhone() + SPARE / 4 <= free; }
+        public String sizeLabel() { return size(bytes); }
         public String kmLabel() { return "About " + Math.round(widthKm) + " × " + Math.round(heightKm) + " km"; }
     }
 
@@ -83,18 +89,25 @@ public final class AreaStore {
         return new Catalog(cells, base, j.optString("built"), j.optString("generation"), j.optString("release"));
     }
 
-    /** Cells touched by the framed rectangle, with download size (shared tiles counted once), road data size and km. */
+    /** Cells touched by the framed rectangle, with download size (shared tiles counted once) and km. */
     public static Selection select(Catalog cat, double minLat, double minLon, double maxLat, double maxLon, double centerLat, double centerLon) {
-        ArrayList<Cell> out = new ArrayList<>(); long roads = 0;
+        ArrayList<Cell> out = new ArrayList<>();
         Cell middle = null; double best = Double.MAX_VALUE;
         for (Cell c : cat.cells) if (c.touches(minLat, minLon, maxLat, maxLon)) {
-            out.add(c); roads += c.roadsBytes;
+            out.add(c);
             double d = GeoMath.distance(centerLat, centerLon, (c.box[1] + c.box[3]) / 2, (c.box[0] + c.box[2]) / 2);
             if (!c.label.isEmpty() && d < best) { best = d; middle = c; }
         }
         double w = GeoMath.distance(centerLat, minLon, centerLat, maxLon) / 1000, h = GeoMath.distance(minLat, centerLon, maxLat, centerLon) / 1000;
-        return new Selection(out, bytes(cat, out), roads, w, h, middle == null ? "" : middle.label);
+        // Named after the town in the middle, but most of the map is no longer "Cebu City area".
+        boolean country = w > 500 && out.size() * 2 > cat.cells.size();
+        return new Selection(out, bytes(cat, out), w, h, country ? COUNTRY : middle == null ? "" : middle.label);
     }
+    /** Room a download of this size takes once unpacked: 2.4 to 2.5 times as much, measured on single islands and on the whole country. */
+    static long unpacked(long download) { return download * 26 / 10; }
+    static long free(Context c) { return c.getFilesDir().getUsableSpace(); }
+    /** "42 MB", "1.2 GB". */
+    static String size(long bytes) { double mb = bytes / 1048576.0; return mb < 1000 ? Math.max(1, Math.round(mb)) + " MB" : String.format(Locale.US, "%.1f GB", mb / 1024); }
 
     /** The shared base files these squares need, each once. */
     private static Set<String> needs(List<Cell> cells) { LinkedHashSet<String> n = new LinkedHashSet<>(); for (Cell c : cells) n.addAll(Arrays.asList(c.needs)); return n; }
@@ -262,24 +275,40 @@ public final class AreaStore {
         Catalog cat = chosen; List<Cell> cells = chosenCells;
         try { Catalog fresh = fetch(c); if (newer(fresh, chosen)) { cat = fresh; cells = same(fresh, chosenCells); } } catch (Exception ignored) {}
         if (cells.isEmpty()) { post(new State(name, 0, 1, false, false, "The maps were just updated. Choose your area again.", false, automatic)); return false; }
-        Set<String> needs = needs(cells); long all = bytes(cat, cells); post(new State(name, 0, all, true, false, null, false, automatic));
-        String id = replace != null ? replace.id : "area-" + System.currentTimeMillis();
-        File tmp = new File(root(c), id + ".building"), target = new File(root(c), id), cache = new File(c.getCacheDir(), "area-download");
-        long[] done = {0}; Merger merge = null;
+        ArrayList<Part> parts = new ArrayList<>(); StringBuilder what = new StringBuilder();
+        for (String n : needs(cells)) { Base b = cat.base.get(n); if (b != null) parts.add(new Part(b.file, b.sha256, b.bytes, -1)); }
+        for (int i = 0; i < cells.size(); i++) { Cell x = cells.get(i); parts.add(new Part(x.file, x.sha256, x.bytes, i)); }
+        for (Part p : parts) what.append(p.file).append(' ').append(p.sha256).append('\n');
+        String files = UUID.nameUUIDFromBytes(what.toString().getBytes(StandardCharsets.UTF_8)).toString();
+        long all = bytes(cat, cells); post(new State(name, 0, all, true, false, null, false, automatic));
+        File begun = begun(root(c), files); String id = replace != null ? replace.id : begun != null ? begun.getName().replace(BUILDING, "") : "area-" + System.currentTimeMillis();
+        File tmp = new File(root(c), id + BUILDING), target = new File(root(c), id);
+        Merger merge = null; Fetcher fetcher = null;
         try {
+            // Choosing another area gives up an unfinished one. An update by itself doesn't: the rider may still go on with theirs.
+            File[] others = root(c).listFiles((dir, n) -> n.endsWith(BUILDING)); if (others != null) for (File o : others) if (o.equals(tmp) ? !o.equals(begun) : !automatic) delete(o);
             // Old and new copies are side by side until the swap; an update nobody asked for mustn't fill up the phone.
-            if (automatic && root(c).getUsableSpace() < replace.diskBytes() + all + SPARE) throw new IOException("Not enough storage");
-            delete(tmp); cache.mkdirs(); if (!tmp.mkdirs()) throw new IOException("Not enough storage");
-            merge = new Merger(tmp);
-            String from = files(base(c), cat);
-            for (String n : needs) { Base b = cat.base.get(n); if (b == null) continue; File z = fetch(from, new File(cache, b.file), b.file, b.sha256, done, all, name, automatic); cancelled(); merge.add(z); z.delete(); }
-            double[] bounds = {180, 90, -180, -90}; JSONArray areas = new JSONArray(), ids = new JSONArray();
-            for (Cell x : cells) {
-                File z = fetch(from, new File(cache, x.file), x.file, x.sha256, done, all, name, automatic); cancelled(); merge.add(z); z.delete();
+            if (free(c) + diskBytes(tmp) < unpacked(all) + (automatic ? SPARE : SPARE / 4)) throw new IOException("Not enough storage");
+            if (!tmp.isDirectory() && !tmp.mkdirs()) throw new IOException("Not enough storage");
+            double[] bounds = {180, 90, -180, -90}; double[][] boxes = new double[cells.size()][]; JSONArray areas = new JSONArray(), ids = new JSONArray();
+            for (int i = 0; i < boxes.length; i++) {
+                Cell x = cells.get(i); boxes[i] = x.box;
                 bounds[0] = Math.min(bounds[0], x.box[0]); bounds[1] = Math.min(bounds[1], x.box[1]); bounds[2] = Math.max(bounds[2], x.box[2]); bounds[3] = Math.max(bounds[3], x.box[3]);
                 areas.put(new JSONArray().put(x.box[0]).put(x.box[1]).put(x.box[2]).put(x.box[3])); ids.put(x.id);
             }
-            merge.close(); merge = null; cancelled();
+            JSONObject had = progress(tmp); int next = had == null ? 0 : had.getInt("parts"); long done = 0; for (Part p : parts.subList(0, next)) done += p.bytes;
+            merge = new Merger(tmp, boxes, had);
+            fetcher = new Fetcher(files(base(c), cat), new File(c.getCacheDir(), "area-download/" + id), parts.subList(next, parts.size()), done, d -> post(new State(name, d, all, true, false, null, false, automatic)));
+            for (; next < parts.size(); next++) {
+                File z = fetcher.next(); cancelled(); merge.add(z, parts.get(next).cell); z.delete();
+                done += parts.get(next).bytes;
+                JSONObject now = new JSONObject().put("files", files).put("parts", next + 1).put("lengths", merge.lengths()).put("done", done).put("total", all);
+                if (replace == null) now.put("name", name).put("cells", ids).put("home", home == null ? null : new JSONArray().put(home[0]).put(home[1]));
+                File saved = new File(tmp, PROGRESS), fresh = new File(tmp, PROGRESS + ".new");
+                try (FileOutputStream o = new FileOutputStream(fresh)) { o.write(now.toString().getBytes(StandardCharsets.UTF_8)); }
+                if (!fresh.renameTo(saved)) throw new IOException("Not enough storage");
+            }
+            merge.finish(); merge = null; cancelled();
             if (!new File(tmp, "valhalla").isDirectory()) throw new IOException("The map file is incomplete");
             double[] h = home != null ? home : new double[]{(bounds[1] + bounds[3]) / 2, (bounds[0] + bounds[2]) / 2};
             JSONObject region = new JSONObject().put("id", id).put("display_name", name).put("bounds", new JSONArray().put(bounds[0]).put(bounds[1]).put(bounds[2]).put(bounds[3]))
@@ -287,6 +316,7 @@ public final class AreaStore {
                 .put("source", "OpenStreetMap").put("license", "ODbL-1.0").put("attribution", "© OpenStreetMap contributors");
             JSONObject demo = demo(new File(tmp, "places.json"), h); if (demo != null) region.put("demo", demo);
             try (FileOutputStream o = new FileOutputStream(new File(tmp, "region.json"))) { o.write(region.toString(2).getBytes(StandardCharsets.UTF_8)); }
+            new File(tmp, PROGRESS).delete();
             // A ride reads the installed area's routing tiles and road squares as it goes: an update waits for the ride to end.
             NavSession nav = NavSession.get(c);
             if (target.exists() && nav.active) { post(new State(name, all, all, true, false, null, true, automatic)); awaitRideEnd(() -> nav.active, cancel, 3000); }
@@ -299,10 +329,94 @@ public final class AreaStore {
             return true;
         } catch (Exception e) {
             if (merge != null) try { merge.close(); } catch (IOException ignored) {}
-            delete(tmp);
-            String why = cancel.get() ? "Download cancelled" : e instanceof IOException && e.getMessage() != null && !e.getMessage().contains("://") ? e.getMessage() : "Download failed. Check your connection and try again.";
+            if (merge != null) try { merge.close(); } catch (IOException ignored) {}
+            // Cut off by the connection, or by Android ending an automatic update: what is here already is kept for next time.
+            JSONObject had = progress(tmp); boolean later = had != null && !declined && (e instanceof Lost || cancel.get());
+            if (!later) delete(tmp);
+            String why = cancel.get() ? "Download cancelled" : later ? "Stopped at " + percent(had) + "%. When you’re connected again, it goes on from there."
+                : e instanceof IOException && !(e instanceof Lost) && e.getMessage() != null && !e.getMessage().contains("://") ? e.getMessage() : "Download failed. Check your connection and try again.";
             post(new State(name, 0, all, false, false, why, false, automatic)); return false;
+        } finally { if (fetcher != null) fetcher.close(); }
+    }
+
+    // A download's folder until it is complete. It notes after every file how far it got, so one that is cut off goes on
+    // from there: a big area is hundreds of files, and Android gives an automatic update ten minutes at a time.
+    private static final String BUILDING = ".building", PROGRESS = "progress.json";
+    private static final long KEEP_MS = 3 * 24 * 3600_000L;
+    /** How far the download in this folder got; null when it can't be gone on with. */
+    private static JSONObject progress(File folder) {
+        try {
+            JSONObject p = new JSONObject(readFile(new File(folder, PROGRESS))), lengths = p.getJSONObject("lengths");
+            for (String f : Merger.FILES) if (new File(folder, f).length() < lengths.getLong(f)) return null;  // the phone went off before it was all written
+            return p;
+        } catch (IOException | JSONException none) { return null; }
+    }
+    /** The folder of an unfinished download of exactly these files, or null. */
+    static File begun(File root, String files) {
+        File[] all = root.listFiles((dir, n) -> n.endsWith(BUILDING)); if (all == null) return null;
+        for (File f : all) { JSONObject p = progress(f); if (p != null && files.equals(p.optString("files"))) return f; }
+        return null;
+    }
+    private static long percent(JSONObject progress) { return progress.optLong("done") * 100 / Math.max(1, progress.optLong("total")); }
+    /** A new area whose download was cut off, to go on with. */
+    static final class Unfinished {
+        final String name; final List<Cell> cells; final double[] home; final long percent, left;
+        Unfinished(JSONObject p, List<Cell> cells) { name = p.optString("name"); this.cells = cells; JSONArray h = p.optJSONArray("home"); home = h == null ? null : new double[]{h.optDouble(0), h.optDouble(1)}; percent = percent(p); left = p.optLong("total") - p.optLong("done"); }
+    }
+    /** The area a rider's download was cut off in; null without one, or when the maps have been rebuilt since. */
+    static Unfinished unfinished(File root, Catalog cat) {
+        File[] all = root.listFiles((dir, n) -> n.endsWith(BUILDING)); if (all == null) return null;
+        for (File f : all) {
+            JSONObject p = unfinished(f) ? progress(f) : null; JSONArray ids = p == null ? null : p.optJSONArray("cells"); if (ids == null) continue;
+            HashSet<String> want = new HashSet<>(); for (int i = 0; i < ids.length(); i++) want.add(ids.optString(i));
+            ArrayList<Cell> cells = new ArrayList<>(); for (Cell c : cat.cells) if (want.contains(c.id)) cells.add(c);
+            if (cells.size() == want.size()) return new Unfinished(p, cells);
         }
+        return null;
+    }
+    /** An unfinished download from the last few days, kept so it can go on. */
+    static boolean unfinished(File folder) { return folder.getName().endsWith(BUILDING) && System.currentTimeMillis() - new File(folder, PROGRESS).lastModified() < KEEP_MS; }
+
+    /** One file of a download: square number {@code cell}, or with -1 routing tiles several squares share. */
+    static final class Part {
+        final String file, sha256; final long bytes; final int cell;
+        Part(String file, String sha256, long bytes, int cell) { this.file = file; this.sha256 = sha256; this.bytes = bytes; this.cell = cell; }
+    }
+    /** A file that couldn't be downloaded, after several tries. */
+    static final class Lost extends IOException { Lost(Throwable why) { super(why.getMessage(), why); } }
+    /**
+     * Downloads files a few at a time and hands them over in order. Most are small and there can be hundreds, so waiting
+     * for the server's answer to one at a time would add up.
+     */
+    static final class Fetcher implements Closeable {
+        private static final int AT_ONCE = 4, TRIES = 5;
+        private final String from; private final File dir; private final Iterator<Part> parts; private final LongConsumer progress;
+        private final ExecutorService pool = Executors.newFixedThreadPool(AT_ONCE); private final ArrayDeque<Future<File>> coming = new ArrayDeque<>();
+        private volatile boolean closed; private long done;
+        Fetcher(String from, File dir, List<Part> parts, long done, LongConsumer progress) { this.from = from; this.dir = dir; this.parts = parts.iterator(); this.done = done; this.progress = progress; dir.mkdirs(); more(); }
+        private void more() { while (coming.size() < AT_ONCE && parts.hasNext()) { Part p = parts.next(); coming.add(pool.submit(() -> fetch(p))); } }
+        File next() throws IOException, InterruptedException {
+            try { File f = coming.remove().get(); more(); return f; }
+            catch (ExecutionException e) { if (e.getCause() instanceof Missing) throw (Missing)e.getCause(); throw new Lost(e.getCause()); }
+        }
+        private synchronized void got(long more) { done += more; progress.accept(done); }
+        private boolean stopped() { return closed || cancel.get(); }
+        private File fetch(Part p) throws IOException, InterruptedException {
+            File to = new File(dir, p.file);
+            for (int tries = 1; ; tries++) {
+                long[] seen = {0};
+                try {
+                    Http.download(from + p.file, to, p.sha256, this::stopped, (d, t) -> { got(d - seen[0]); seen[0] = d; }, 10000, 30000);
+                    got(to.length() - seen[0]); return to;
+                } catch (IOException e) {
+                    got(-seen[0]); if (e instanceof Http.Status && ((Http.Status)e).code == 404) throw new Missing();
+                    if (stopped() || tries == TRIES) throw e;
+                }
+                // A moment without signal (a tunnel, Wi-Fi to mobile data) passes by itself: 2, 4, 8, then 16 seconds.
+                for (long left = 1000L << tries; left > 0 && !stopped(); left -= 200) Thread.sleep(200);
+            }
+        }
+        public void close() { closed = true; pool.shutdownNow(); delete(dir); }
     }
 
     /** A later build than {@code than} (an empty "built" is oldest). */
@@ -320,39 +434,44 @@ public final class AreaStore {
         if (!fresh.renameTo(target)) { if (hadOld) aside.renameTo(target); throw new IOException("Could not save the map"); }
     }
 
-    private static File fetch(String from, File to, String file, String sha256, long[] done, long total, String name, boolean automatic) throws Exception {
-        long start = done[0];
-        try { Http.download(from + file, to, sha256, cancel, (d, t) -> { done[0] = start + d; post(new State(name, done[0], total, true, false, null, false, automatic)); }, 10000, 30000); }
-        catch (Http.Status e) { if (e.code == 404) throw new Missing(); throw e; }
-        done[0] = start + to.length(); post(new State(name, done[0], total, true, false, null, false, automatic));
-        return to;
-    }
-
     /** The practice ride for the area: from its middle to a named place about 3 km away. */
     static JSONObject demo(File places, double[] home) {
         try {
-            JSONArray a = new JSONArray(readFile(places)); JSONObject best = null; double score = Double.MAX_VALUE;
-            for (int i = 0; i < a.length(); i++) { JSONObject p = a.getJSONObject(i); double d = GeoMath.distance(home[0], home[1], p.optDouble("lat"), p.optDouble("lon")); if (Math.abs(d - 3000) < score) { score = Math.abs(d - 3000); best = p; } }
+            JSONObject best = null; double score = Double.MAX_VALUE;
+            try (InputStream in = new BufferedInputStream(new FileInputStream(places), 1 << 16)) {
+                MapJson j = new MapJson(in); j.begin('[');
+                while (j.more()) {
+                    String name = ""; double lat = Double.NaN, lon = Double.NaN; j.begin('{');
+                    while (j.more()) switch (j.key()) { case "name": if (j.peek() == '"') name = j.string(); else j.skip(); break; case "lat": lat = j.number(); break; case "lon": lon = j.number(); break; default: j.skip(); }
+                    double off = Math.abs(GeoMath.distance(home[0], home[1], lat, lon) - 3000);
+                    if (off < score) { score = off; best = new JSONObject().put("name", name).put("lat", lat).put("lon", lon); }
+                }
+            }
             if (best == null) return null;
             return new JSONObject().put("name", best.optString("name")).put("from", new JSONArray().put(home[0]).put(home[1])).put("to", new JSONArray().put(best.getDouble("lat")).put(best.getDouble("lon")));
         } catch (Exception e) { return null; }
     }
 
     /**
-     * Merges cell and base zips into one area folder: graph tiles keep their paths under valhalla/, and each data file
-     * is joined by concatenating the cells' feature arrays. Points (places, parking, lots, gates) live in exactly one
-     * cell; roads are cut at each cell's edge and run ~110 m past it, so next to a shared edge both cells' short
-     * pieces are kept and simply draw over each other.
+     * Merges cell and base zips into one area folder: graph tiles keep their paths under valhalla/, roads, land and water
+     * are filed by square (MapCells), and each list of points (places, parking, lots, gates; every point is in exactly one
+     * cell) is joined by concatenating the cells' arrays. Roads are cut at each cell's edge and run ~110 m past it, so
+     * next to a shared edge both cells' short pieces are kept and simply draw over each other.
      */
     static final class Merger implements Closeable {
-        private static final String[][] FILES = {{"roads.geojson", "{\"type\":\"FeatureCollection\",\"features\":[", "]}"}, {"land.geojson", "{\"type\":\"FeatureCollection\",\"features\":[", "]}"},
-            {"water.geojson", "{\"type\":\"FeatureCollection\",\"features\":[", "]}"}, {"places.json", "[", "]"}, {"parking.json", "[", "]"}, {"lots.json", "[", "]"}, {"gates.json", "[", "]"}};
-        private final File dir; private final Map<String, Writer> out = new HashMap<>(); private final Map<String, Boolean> any = new HashMap<>(); private final String root;
-        Merger(File dir) throws IOException {
-            this.dir = dir; root = dir.getCanonicalPath() + File.separator;
-            for (String[] f : FILES) { Writer w = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(new File(dir, f[0])), StandardCharsets.UTF_8), 1 << 16); w.write(f[1]); out.put(f[0], w); any.put(f[0], false); }
+        static final String[] FILES = {"places.json", "parking.json", "lots.json", "gates.json"};
+        private final File dir; private final Map<String, Writer> out = new HashMap<>(); private final Map<String, Boolean> any = new HashMap<>(); private final String root; private final MapCells.Builder map;
+        /** {@code had}: how far an interrupted merge in this folder got (see progress), or null to start afresh. */
+        Merger(File dir, double[][] boxes, JSONObject had) throws IOException {
+            this.dir = dir; root = dir.getCanonicalPath() + File.separator; map = new MapCells.Builder(dir, boxes, had != null);
+            for (String f : FILES) {
+                long length = had == null ? 0 : had.optJSONObject("lengths").optLong(f);
+                FileOutputStream o = new FileOutputStream(new File(dir, f), true); o.getChannel().truncate(length);
+                Writer w = new BufferedWriter(new OutputStreamWriter(o, StandardCharsets.UTF_8), 1 << 16); if (length == 0) w.write("["); out.put(f, w); any.put(f, length > 1);
+            }
         }
-        void add(File zip) throws IOException {
+        /** Adds a zip: square number {@code cell}, or shared routing tiles. */
+        void add(File zip, int cell) throws IOException {
             try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(new FileInputStream(zip)))) {
                 ZipEntry e; byte[] b = new byte[1 << 16];
                 while ((e = z.getNextEntry()) != null) {
@@ -362,14 +481,16 @@ public final class AreaStore {
                         File f = new File(dir, name); if (!f.getCanonicalPath().startsWith(root)) throw new IOException("Bad map file");
                         f.getParentFile().mkdirs();
                         try (OutputStream o = new BufferedOutputStream(new FileOutputStream(f), 1 << 16)) { int n; while ((n = z.read(b)) > 0) o.write(b, 0, n); }
-                    } else if (out.containsKey(name)) {
-                        // Streamed: a cell's roads.geojson can be tens of MB, too much to hold as text (several times over) at once.
-                        // The reader is not closed: that would close the zip.
-                        if (inner(new InputStreamReader(z, StandardCharsets.UTF_8), out.get(name), any.get(name))) any.put(name, true);
-                    }
+                    } else if (MapCells.SOURCES.contains(name)) map.add(name, z, cell);
+                    // Streamed, as text it could be tens of MB. The reader is not closed: that would close the zip.
+                    else if (out.containsKey(name) && inner(new InputStreamReader(z, StandardCharsets.UTF_8), out.get(name), any.get(name))) any.put(name, true);
                 }
             }
+            map.flush();
         }
+        /** The joined files' sizes once everything added so far is written. */
+        JSONObject lengths() throws IOException, JSONException { JSONObject o = new JSONObject(); for (String f : FILES) { out.get(f).flush(); o.put(f, new File(dir, f).length()); } return o; }
+        void finish() throws IOException { for (Writer w : out.values()) w.write("]"); close(); map.finish(""); }
         /**
          * Copies the array contents between a file's wrapper (after the first '[', before the last ']'), trimmed, to
          * {@code w}, with a ',' first when {@code comma}. True if anything was written (an empty array writes nothing).
@@ -403,7 +524,7 @@ public final class AreaStore {
             private void out(char x) throws IOException { if (on == o.length) { w.write(o, 0, on); on = 0; } o[on++] = x; }
             boolean done() throws IOException { if (on > 0) w.write(o, 0, on); on = 0; return wrote; }
         }
-        public void close() throws IOException { for (String[] f : FILES) { Writer w = out.get(f[0]); w.write(f[2]); w.close(); } }
+        public void close() throws IOException { for (Writer w : out.values()) w.close(); }
     }
 
     // ---------------------------------------------------------------- io

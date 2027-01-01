@@ -41,9 +41,9 @@ final class MapPainter {
     MapPainter(Activity a, NavSession s, Gabi.Kit k, Handler ui, Executor worker, Host host) { this.a = a; this.s = s; this.k = k; this.ui = ui; this.worker = worker; this.host = host; }
     void attach(MapLibreMap m) {
         map = m;
-        // Streets for the new view load a moment after the map settles, not between quick swipes (each load costs a frame).
-        map.addOnCameraIdleListener(() -> { ui.removeCallbacks(nearRoadsLater); ui.postDelayed(nearRoadsLater, 300); });
-        map.addOnCameraMoveStartedListener(reason -> { if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) ui.removeCallbacks(nearRoadsLater); });
+        // The map for the new view loads a moment after the camera settles, not between quick swipes (each load costs a frame).
+        map.addOnCameraIdleListener(() -> { ui.removeCallbacks(viewLater); ui.postDelayed(viewLater, 300); });
+        map.addOnCameraMoveStartedListener(reason -> { if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) ui.removeCallbacks(viewLater); });
     }
     /** HomeActivity installed the layers in this style: from now on there is something to draw into. */
     void ready(Style st) { style = st; ready = true; setUpLocationPuck(); }
@@ -147,9 +147,9 @@ final class MapPainter {
         int[] pad = host.routePadding();
         try { map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), pad[0], pad[1], pad[2], pad[3]), 1100); } catch (Exception ignored) {}
     }
-    /** Every frame of a ride (RideScreen): the street squares once a second, the ridden part of the route ten times a second. */
+    /** Every frame of a ride (RideScreen): the map under the view once a second, the ridden part of the route ten times a second. */
     void onRideFrame(long now, double lat, double lon, int routeFrom) {
-        if (now - nearAt > 1000) { nearAt = now; updateNearRoads(); }
+        if (now - viewAt > 1000) { viewAt = now; updateView(); }
         // The ridden part of the route disappears right up to the arrow (paint only).
         List<double[]> shape = s.shape;
         if ((now - routeSplitAt > 100 || shape != drawnShape) && shape.size() > 1) { routeSplitAt = now; paintRideRoute(shape, Math.min(routeFrom, shape.size() - 1), lat, lon); }
@@ -209,26 +209,64 @@ final class MapPainter {
         if (locPuckOn) locPuck.forceLocationUpdate(puckLocation());
     }
 
-    // ---------------------------------------------------------------- street squares
-    // Only the streets on screen go to the map (see RoadTiles): the squares under the view plus a margin, swapped as the
-    // rider pans or rides. Below zoom 13.5 small streets aren't drawn, so none are loaded.
-    private String nearKey = ""; private long nearAt; private int shownRoads = -1;
-    private final Runnable nearRoadsLater = this::updateNearRoads;
-    /** Point the roads layer at the active area's file again and reload the streets on screen. */
-    void loadRoads() { MapStyle.roads(src(MapStyle.ROADS), s.roadsUri); shownRoads = s.roadsVersion; nearKey = ""; updateNearRoads(); }
-    /** The area's roads changed (rebuilt street squares, an update): load them. */
-    void checkRoads() { if (ready && shownRoads != s.roadsVersion) loadRoads(); }
-    void updateNearRoads() {
+    // ---------------------------------------------------------------- the downloaded map under the view
+    // Only what is on screen goes to the map, swapped as the rider pans or rides: an area can be the whole country. Main
+    // roads, land and water come by download square (MapCells): in full for the squares in view, and light around them so
+    // zooming out finds something there already. Streets come in squares of 2 km (RoadTiles); below zoom 13.5 they aren't
+    // drawn, so none are loaded.
+    private static final double DETAIL_ZOOM = 11, STREET_ZOOM = 13.5;
+    /** The most light squares at once (a few MB). Seen from further out than that, the built-in country map shows the land and the highways. */
+    private static final int LIGHT_CELLS = 100;
+    private BitSet full, light; private volatile int cellsAsked;
+    private String nearKey = ""; private long viewAt; private int shownCells = -1;
+    private final Runnable viewLater = this::updateView;
+    /** Show the active area's map, from nothing. */
+    void loadCells() { shownCells = s.cellsVersion; full = light = null; nearKey = ""; updateView(); }
+    /** The area's map changed (just built, an update): show it. */
+    void checkCells() { if (ready && shownCells != s.cellsVersion) loadCells(); }
+    private void updateView() {
         if (map == null || !ready) return;
-        GeoJsonSource near = src(MapStyle.ROADS_NEAR); java.io.File tiles = s.roadTiles; if (near == null) return;
-        if (tiles == null || map.getCameraPosition().zoom < 13.5) { if (!nearKey.equals("none")) { nearKey = "none"; near.setGeoJson(MapStyle.empty()); } return; }
-        LatLngBounds b = map.getProjection().getVisibleRegion().latLngBounds;
+        LatLngBounds b = map.getProjection().getVisibleRegion().latLngBounds; double zoom = map.getCameraPosition().zoom; MapCells cells = s.cells;
+        updateCells(cells, b, zoom); updateStreets(cells, b, zoom);
+    }
+    private static BitSet touching(MapCells cells, LatLngBounds b, double pad) {
+        double lat = (b.getLatNorth() - b.getLatSouth()) * pad, lon = (b.getLonEast() - b.getLonWest()) * pad;
+        return cells.touching(b.getLatSouth() - lat, b.getLonWest() - lon, b.getLatNorth() + lat, b.getLonEast() + lon);
+    }
+    private static boolean covers(BitSet have, BitSet need) { BitSet missing = (BitSet)need.clone(); missing.andNot(have); return missing.isEmpty(); }
+    private void updateCells(MapCells cells, LatLngBounds b, double zoom) {
+        BitSet all = new BitSet();
+        if (cells == null) {
+            if (full != null) return; full = light = all; cellsAsked++;
+            for (String source : new String[]{MapStyle.ROADS, MapStyle.LAND, MapStyle.WATER}) { GeoJsonSource to = src(source); if (to != null) to.setGeoJson(MapStyle.empty()); }
+            return;
+        }
+        all.set(0, cells.count());
+        boolean detail = zoom >= DETAIL_ZOOM, whole = cells.count() <= LIGHT_CELLS; BitSet view = touching(cells, b, 0), around = whole ? all : touching(cells, b, 1);
+        if (around.cardinality() > LIGHT_CELLS) around = new BitSet();
+        // What the map has is enough while it covers the view: the squares are big, so a ride changes them every half hour or so.
+        if (full != null && (detail ? covers(full, view) : full.isEmpty() && (around.isEmpty() ? light.isEmpty() : covers(light, view)))) return;
+        full = detail ? touching(cells, b, 0.25) : new BitSet(); light = around; int ask = ++cellsAsked; BitSet f = full, l = light;
+        worker.execute(() -> {
+            layer(cells, ask, MapCells.MAIN, MapStyle.ROADS, f, l); layer(cells, ask, MapCells.LAND, MapStyle.LAND, f, l);
+            layer(cells, ask, MapCells.WATER, MapStyle.WATER, f, l.isEmpty() ? all : l);  // the country map has no lakes
+        });
+    }
+    private void layer(MapCells cells, int ask, String layer, String source, BitSet full, BitSet light) {
+        if (ask != cellsAsked) return;  // the view has moved on
+        try { String json = cells.layer(layer, full, light); ui.post(() -> show(ask, source, json)); }
+        catch (java.io.IOException e) { android.util.Log.w("Daanvia", "Area map unreadable", e); }
+    }
+    private void show(int ask, String source, String json) { GeoJsonSource to = src(source); if (ask == cellsAsked && to != null) to.setGeoJson(json); }
+    private void updateStreets(MapCells cells, LatLngBounds b, double zoom) {
+        GeoJsonSource near = src(MapStyle.ROADS_NEAR); if (near == null) return;
+        if (cells == null || zoom < STREET_ZOOM) { if (!nearKey.equals("none")) { nearKey = "none"; near.setGeoJson(MapStyle.empty()); } return; }
         double padLat = (b.getLatNorth() - b.getLatSouth()) * 0.25, padLon = (b.getLonEast() - b.getLonWest()) * 0.25;
         double s0 = b.getLatSouth() - padLat, n0 = b.getLatNorth() + padLat, w0 = b.getLonWest() - padLon, e0 = b.getLonEast() + padLon;
-        String key = tiles.getPath() + "|" + RoadTiles.cell(w0) + "," + RoadTiles.cell(s0) + "," + RoadTiles.cell(e0) + "," + RoadTiles.cell(n0);
-        if (key.equals(nearKey)) return; nearKey = key;
+        String key = shownCells + "|" + RoadTiles.cell(w0) + "," + RoadTiles.cell(s0) + "," + RoadTiles.cell(e0) + "," + RoadTiles.cell(n0);
+        if (key.equals(nearKey)) return; nearKey = key; RoadTiles.Index roads = s.roadIndex;
         worker.execute(() -> {
-            String json = RoadTiles.collection(tiles, s0, w0, n0, e0, 120);
+            String json = RoadTiles.collection(roads, s0, w0, n0, e0, 120);
             ui.post(() -> { if (key.equals(nearKey) && json != null && !a.isDestroyed()) { GeoJsonSource src = src(MapStyle.ROADS_NEAR); if (src != null) src.setGeoJson(json); } });
         });
     }

@@ -202,6 +202,18 @@ approved the same evening: the closed test is live. 1.0.2 went to internal testi
   </en-US>
   ```
 
+Release 1.0.3 (89), built 2027-01-01, not uploaded yet. It asks for nothing new, so the Data safety form stays the same.
+Release notes:
+
+  ```
+  <en-US>
+  • Download as big an area as you like, up to the whole Philippines. Maps take about half the space they did.
+  • A download that loses its connection goes on from where it stopped.
+  • Long trips work, like Manila to Cebu with the ferries.
+  • Fixed: parking on the route card no longer says it may have closed when it hasn't.
+  </en-US>
+  ```
+
 Internal testing: 1.0.1 (87) published 2026-12-21 to "Daanvia internal" (not reviewed), replacing 1.0.0 (86).
 Internal releases skip review: the button is "Save and publish", and it goes live to the internal testers at once.
 Testers join and install from https://play.google.com/apps/internaltest/4701676954372761727 while signed in with a

@@ -6,7 +6,7 @@ Daanvia is sold on Google Play (₱99 once, Android 10+). The website build, "Da
 
 ## What it does
 
-- **Maps you choose to download.** Frame an area on the map, see its size in km and MB, and tap Download. Areas cover the whole Philippines and work without signal afterwards. They update by themselves on Wi-Fi. Manage them in Settings › Downloads.
+- **Maps you choose to download.** Frame an area on the map, from one city to the whole Philippines, see its size in km and MB, and tap Download. It works without signal afterwards, and a download that is cut off goes on from where it was. They update by themselves on Wi-Fi. Manage them in Settings › Downloads.
 - **Like Google Maps with signal.** Zoomed in, the map shows buildings, shops, food and services by name, street names and neighbourhoods from OpenFreeMap's OpenStreetMap tiles. Search also asks Photon (OpenStreetMap search) for every branch and street in the country. What was seen online is kept on the phone (up to 200 MB of map, plus found places), so it still shows without signal.
 - **Finds you like Google Maps**: last known spot at once, then Wi-Fi, cell and GPS fixes with a circle showing how sure it is. Directions use high-accuracy GPS.
 - **Offline routing and rerouting** with Valhalla Mobile (scooter costing), turn-by-turn voice, and a follow camera.

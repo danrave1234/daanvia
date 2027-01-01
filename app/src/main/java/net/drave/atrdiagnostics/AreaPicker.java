@@ -95,7 +95,7 @@ final class AreaPicker {
         LinearLayout c = k.column(0);
         LinearLayout head = k.row(8);
         selTitle = k.text("Download this area?", 19, 750, INK); head.addView(selTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(k.info("Move and zoom the map so the frame covers where you ride, then download. Daanvia saves that area on your phone, so the map, search and directions work without signal. Bigger areas take more space, and very big areas are limited so the app stays fast. Manage downloaded areas in Settings › Downloads."));
+        head.addView(k.info("Move and zoom the map so the frame covers where you ride, then download. Daanvia saves that area on your phone, so the map, search and directions work without signal. Take as big an area as you like: it only takes longer to download and more space on your phone. Manage downloaded areas in Settings › Downloads."));
         c.addView(head);
         selKm = k.num("", 15, 650, INK_SOFT); selKm.setPadding(0, k.dp(8), 0, 0); c.addView(selKm);
         selSize = k.text("", 13, 550, MUTED); selSize.setPadding(0, k.dp(4), 0, k.dp(14)); c.addView(selSize);
@@ -140,7 +140,7 @@ final class AreaPicker {
         AreaStore.announce(AreaStore.state());
         host.open();
         center(at);
-        catalog = AreaStore.cached(a); reselect.run();
+        catalog = AreaStore.cached(a); begun = AreaStore.unfinished(AreaStore.root(a), catalog); reselect.run();
         net.execute(() -> {
             try { AreaStore.Catalog c = AreaStore.fetch(a); ui.post(() -> { if (a.isDestroyed()) return; catalog = c; catalogError = null; reselect.run(); }); }
             catch (Exception e) { boolean missing = e.getMessage() != null && e.getMessage().contains("isn’t available"); ui.post(() -> { if (a.isDestroyed()) return; catalogError = missing ? "Maps aren’t available to download yet." : "Connect to the internet to download a map."; if (catalog.cells.isEmpty() && host.selecting()) { selKm.setText(missing ? "Maps aren’t available to download yet." : "Connect to the internet to download a map."); selSize.setText("After that, Daanvia works without signal."); selBtn.setText("Try again"); selBtn.setAlpha(1f); selBtn.setOnClickListener(v -> open(null)); } }); }
@@ -169,6 +169,9 @@ final class AreaPicker {
     }
 
     // ---------------------------------------------------------------- the area under the frame
+    /** A download that was cut off: offered first, until the rider moves the map to choose something else. */
+    private AreaStore.Unfinished begun;
+    void moved() { begun = null; }
     /** Size up the area under the frame again, a moment after the map moves. */
     void reselectSoon() { ui.removeCallbacks(reselect); ui.postDelayed(reselect, 90); }
     void reselectNow() { reselect.run(); }
@@ -177,6 +180,7 @@ final class AreaPicker {
         if (!host.selecting() || map == null) return;
         AreaStore.State st = AreaStore.state(); if (st != null && st.running) { onArea(st); return; }
         selTrack.setVisibility(View.GONE);
+        if (begun != null) { finish(begun); return; }
         selTitle.setText(s.noMap ? "Choose your map area" : "Download this area?");
         android.graphics.RectF r = frame.rect();
         org.maplibre.android.maps.Projection pr = map.getProjection();
@@ -187,30 +191,37 @@ final class AreaPicker {
         ArrayList<double[]> boxes = new ArrayList<>(); for (AreaStore.Cell c : selection.cells) boxes.add(c.box);
         GeoJsonSource cells = host.cells(); if (cells != null) cells.setGeoJson(MapStyle.boxes(boxes));
         selKm.setText(selection.kmLabel());
-        boolean empty = selection.cells.isEmpty(), big = selection.tooBig();
+        boolean empty = selection.cells.isEmpty(); long free = AreaStore.free(a); boolean full = !empty && !selection.fits(free);
         Gabi.Palette p = k.t.palette;
         if (catalog.cells.isEmpty() && catalogError != null) { selKm.setText(catalogError); selSize.setText("Tap Try again when you have signal."); selSize.setTextColor(p.muted); selBtn.setText("Try again"); selBtn.setAlpha(1f); selBtn.setOnClickListener(v -> open(null)); return; }
-        selSize.setText(catalog.cells.isEmpty() ? "Getting the list of maps…" : empty ? "There’s no map for this spot yet. Move the frame over land in the Philippines." : big ? "This area is too big. Zoom in to download a smaller area." :
-            "Download uses about " + selection.sizeLabel() + ". Wi-Fi recommended.");
-        selSize.setTextColor(big ? p.danger : p.muted);
-        selBtn.setText(empty || big ? "Download" : "Download " + selection.sizeLabel());
+        selSize.setText(catalog.cells.isEmpty() ? "Getting the list of maps…" : empty ? "There’s no map for this spot yet. Move the frame over land in the Philippines." : full ? "This area needs " + AreaStore.size(selection.onPhone()) + " on your phone, and " + AreaStore.size(free) + " is free. Make some space, or zoom in." :
+            "Takes about " + AreaStore.size(selection.onPhone()) + " on your phone. Wi-Fi recommended.");
+        selSize.setTextColor(full ? p.danger : p.muted);
+        selBtn.setText(empty || full ? "Download" : "Download " + selection.sizeLabel());
         selBtn.setOnClickListener(v -> download());
-        selBtn.setAlpha(empty || big ? 0.45f : 1f);
+        selBtn.setAlpha(empty || full ? 0.45f : 1f);
+    }
+    private void finish(AreaStore.Unfinished u) {
+        selTitle.setText("Finish downloading?"); selKm.setText(u.name); selSize.setText(u.percent + "% is on your phone already. Move the map to choose another area."); selSize.setTextColor(k.t.palette.muted);
+        ArrayList<double[]> boxes = new ArrayList<>(); for (AreaStore.Cell c : u.cells) boxes.add(c.box);
+        GeoJsonSource cells = host.cells(); if (cells != null) cells.setGeoJson(MapStyle.boxes(boxes));
+        selBtn.setText("Continue · " + AreaStore.size(u.left) + " left"); selBtn.setAlpha(1f); selBtn.setOnClickListener(v -> AreaStore.download(a, catalog, u.cells, u.name, u.home, null));
     }
     private void download() {
-        if (selection == null || selection.cells.isEmpty() || selection.tooBig()) { Gabi.shake(selBtn); return; }
-        String name = selection.label.isEmpty() ? "My area" : selection.label + " area";
+        if (selection == null || selection.cells.isEmpty() || !selection.fits(AreaStore.free(a))) { Gabi.shake(selBtn); return; }
+        String name = selection.label.isEmpty() ? "My area" : selection.label.equals(AreaStore.COUNTRY) ? selection.label : selection.label + " area";
         LatLng m = map.getCameraPosition().target;
         AreaStore.download(a, catalog, selection.cells, name, new double[]{m.getLatitude(), m.getLongitude()}, null);
     }
     /** Download progress on the frame's sheet, while choosing. */
     void onArea(AreaStore.State st) {
+        frame.setKeepScreenOn(st.running && !st.automatic);  // with the screen off, Android soon stops a big download
         if (st.automatic && !st.running) { reselect.run(); return; }
         if (st.running) {
             selTitle.setText((st.automatic ? "Updating " : "Downloading ") + st.name); selKm.setText(st.progressLabel()); selSize.setText("Keep Daanvia open until it finishes."); selSize.setTextColor(k.t.palette.muted);
             selTrack.setVisibility(View.VISIBLE); selBar.setScaleX(Math.max(0.02f, st.percent() / 100f));
             selBtn.setText("Cancel"); selBtn.setAlpha(1f); selBtn.setOnClickListener(v -> AreaStore.cancel());
         } else if (st.finished) { selTitle.setText("Setting up " + st.name); selKm.setText("Almost ready…"); selBar.setScaleX(1f); }
-        else if (st.error != null) { host.notice(st.error); reselect.run(); }
+        else if (st.error != null) { host.notice(st.error); begun = AreaStore.unfinished(AreaStore.root(a), catalog); reselect.run(); }
     }
 }

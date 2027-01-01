@@ -1,5 +1,4 @@
 package net.drave.atrdiagnostics;
-import android.net.Uri;
 import android.content.*;
 import android.os.*;
 import org.json.*;
@@ -13,7 +12,7 @@ public final class NavSession {
     public static synchronized NavSession get(Context c){if(instance==null)instance=new NavSession(c.getApplicationContext());return instance;}
     public final Context context;
     public final ExecutorService worker=Executors.newSingleThreadExecutor();
-    /** Reading an area's roads (a 60 MB file) runs here, so a route asked for meanwhile isn't queued behind it. */
+    /** Place names, and filing an older download's map by square (MapCells), load here, so a route asked for meanwhile isn't queued behind them. */
     private final ExecutorService roads=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"daanvia-roads");t.setPriority(Thread.MIN_PRIORITY);return t;});
     public volatile boolean ready,active,simulation,calibration,routing,noMap;
     /** The road the rider is on, named from the area's road lines; "" when unknown. Kept current outside routes. */
@@ -39,10 +38,10 @@ public final class NavSession {
     public volatile List<RoutePlan> routeChoices=Collections.emptyList();
     public volatile int selectedRoute;
     public volatile JSONArray parking=new JSONArray();public volatile Places places=Places.EMPTY;
-    /** Road lines near any point, for the bike display. Empty until the area's roads are read. */
+    /** Road lines near any point, read from the area's map as they are needed. Empty while that map is still being built. */
     public volatile RoadTiles.Index roadIndex=new RoadTiles.Index();
-    /** The area's street squares for the map (see RoadTiles); null until built. Bumps roadsVersion when they change. */
-    public volatile File roadTiles;public volatile int roadsVersion;
+    /** The shown area's map by square; null without one, or while it is being built. Bumps cellsVersion when it changes. */
+    public volatile MapCells cells;public volatile int cellsVersion;
     public volatile List<JSONObject> nearbyParking=Collections.emptyList();
     /**
      * The turns the screens, voice and bike show: the route's own, with the way onto the route (see RouteSnap.joinType)
@@ -92,8 +91,6 @@ public final class NavSession {
     public volatile String finished;
     /** Every installed offline pack, best source first; the map, search and parking data come from {@link #regionId}. */
     public volatile List<Region> regions=Collections.emptyList();public volatile String regionId="";public volatile int regionVersion;
-    /** The map's main-roads file (file:// or asset://), or null while the area's road tiles are being built. */
-    public volatile String roadsUri;
     public double minLat,maxLat,minLon,maxLon;
     public volatile String regionName="Offline region";public volatile double[] demoFrom={10.3157,123.8854},demoTo={10.2934,123.9019};public volatile String demoName="Practice ride";
     public volatile double[] home;public double homeLat(){return home!=null?home[0]:ready?(minLat+maxLat)/2:lat;}public double homeLon(){return home!=null?home[1]:ready?(minLon+maxLon)/2:lon;}
@@ -116,10 +113,12 @@ public final class NavSession {
     public void resetLayout(){hiddenItems=0;wallX=wallY=.5f;wallScale=1f;turnCard=DEFAULT_TURN.clone();tripCard=DEFAULT_TRIP.clone();arrowX=DEFAULT_ARROW_X;arrowY=DEFAULT_ARROW_Y;noteX=DEFAULT_NOTE_X;noteY=DEFAULT_NOTE_Y;noteScale=1f;}
     static String cards(float[] t,float[] r,float ax,float ay,float nx,float ny,float ns){StringBuilder b=new StringBuilder();for(float v:t)b.append(v).append(',');for(float v:r)b.append(v).append(',');return b.append(ax).append(',').append(ay).append(',').append(nx).append(',').append(ny).append(',').append(ns).toString();}
     void cards(String saved){resetLayout();if(saved==null||saved.isEmpty())return;try{String[] v=saved.split(",");if(v.length!=10&&v.length!=12&&v.length!=13)return;float[] n=new float[v.length];for(int i=0;i<v.length;i++)n[i]=Float.parseFloat(v[i]);turnCard=new float[]{n[0],n[1],n[2],n[3]};tripCard=new float[]{n[4],n[5],n[6],n[7]};arrowX=n[8];arrowY=n[9];if(n.length>=12){noteX=n[10];noteY=n[11];}if(n.length==13)noteScale=Math.max(NOTE_MIN,Math.min(NOTE_MAX,n[12]));}catch(NumberFormatException e){resetLayout();}}
-    /** A road line for the bike display, its points packed as lat,lon floats (about 1 m precision) to keep a large area in memory. Bridge / tunnel / layer come from the map data (package schema 4) and draw overpasses above the roads they cross. */
+    /** A road line, its points packed as lat,lon floats (about 1 m precision). Bridge / tunnel / layer come from the map data (package schema 4) and draw overpasses above the roads they cross. */
     public static final class Road {private final float[] xy;public final String name,kind;public final boolean bridge,tunnel;public final int layer;public double minLat=90,maxLat=-90,minLon=180,maxLon=-180;
-        Road(float[] xy,String n,String k){this(xy,n,k,false,false,0);}
-        Road(float[] xy,String n,String k,boolean bridge,boolean tunnel,int layer){this.xy=xy;name=n;kind=k;this.bridge=bridge;this.tunnel=tunnel;this.layer=layer;for(int i=0;i+1<xy.length;i+=2){minLat=Math.min(minLat,xy[i]);maxLat=Math.max(maxLat,xy[i]);minLon=Math.min(minLon,xy[i+1]);maxLon=Math.max(maxLon,xy[i+1]);}}
+        /** Tells a road read again for another square from a different one; 0 for a road made by hand. */
+        final long id;
+        Road(float[] xy,String n,String k){this(xy,n,k,false,false,0,0);}
+        Road(float[] xy,String n,String k,boolean bridge,boolean tunnel,int layer,long id){this.xy=xy;this.id=id;name=n;kind=k;this.bridge=bridge;this.tunnel=tunnel;this.layer=layer;for(int i=0;i+1<xy.length;i+=2){minLat=Math.min(minLat,xy[i]);maxLat=Math.max(maxLat,xy[i]);minLon=Math.min(minLon,xy[i+1]);maxLon=Math.max(maxLon,xy[i+1]);}}
         public int size(){return xy.length/2;} public double lat(int i){return xy[i*2];} public double lon(int i){return xy[i*2+1];}}
     /** The area's place names for search, held as plain arrays rather than JSON objects. */
     public static final class Places {
@@ -127,6 +126,9 @@ public final class NavSession {
         public final List<String> names; public final double[] lat, lon;
         Places(List<String> names, double[] lat, double[] lon) { this.names = names; this.lat = lat; this.lon = lon; }
         public int size() { return names.size(); }
+        private SearchIndex index;
+        /** The search index over these places, built the first time it is asked for and shared by every search. Off the main thread. */
+        synchronized SearchIndex index() { if (index == null) index = new SearchIndex(names, lat, lon); return index; }
     }
     /** One offline pack: region.json plus its graph and data, either bundled under assets/ or unpacked in a directory. Areas are [minLon,minLat,maxLon,maxLat] boxes. */
     public static final class Region {
@@ -165,9 +167,8 @@ public final class NavSession {
     private String asset(String p)throws Exception{return read(context.getAssets().open(p));}
     private static String read(InputStream stream)throws IOException{try(InputStream in=stream){ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString("UTF-8");}}
     private String text(Region r,String file)throws Exception{return r.asset!=null?asset(r.asset+"/"+file):read(new FileInputStream(new File(r.dir,file)));}
-    /** A buffered reader over an area file, so large files stream instead of being copied into memory. */
-    private android.util.JsonReader json(Region r,String file)throws Exception{InputStream in=r.asset!=null?context.getAssets().open(r.asset+"/"+file):new FileInputStream(new File(r.dir,file));return new android.util.JsonReader(new InputStreamReader(new BufferedInputStream(in,1<<16),"UTF-8"));}
-    private static String uri(Region r,String file){return r.asset!=null?"asset://"+r.asset+"/"+file:Uri.fromFile(new File(r.dir,file)).toString();}
+    /** An area file to read piece by piece; the caller closes it. */
+    private InputStream stream(Region r,String file)throws IOException{return new BufferedInputStream(r.asset!=null?context.getAssets().open(r.asset+"/"+file):new FileInputStream(new File(r.dir,file)),1<<16);}
     /** Reads a data file such as "lots.json" from the pack now shown ({@link #regionId}); FileNotFoundException when that pack has none. Off the UI thread; reload when {@link #regionVersion} changes. */
     public String regionText(String file)throws Exception{Region r=shown;if(r==null)throw new FileNotFoundException(file);return text(r,file);}
     private static Region region(JSONObject j,String asset,File dir)throws JSONException{
@@ -188,54 +189,47 @@ public final class NavSession {
             for(String p:m.getProviders(true)){android.location.Location l=m.getLastKnownLocation(p);if(l!=null&&(best==null||l.getTime()>best.getTime()))best=l;}
             if(best!=null){Region r=Region.at(list,best.getLatitude(),best.getLongitude());if(r!=null)return r;}}}catch(RuntimeException ignored){}
         String last=context.getSharedPreferences("offline-region",0).getString("shown","");for(Region r:list)if(r.id.equals(last))return r;return list.get(0);}
-    /** Loads a pack's map, search and parking data as the shown region. Worker thread only. */
+    /** Makes a pack the shown region: its map, directions and parking at once, its place names a moment later (see loadRest). Worker thread only. */
     private void display(Region r)throws Exception{
         JSONObject region=new JSONObject(text(r,"region.json"));
-        Places placeList=places(r);JSONArray parkingList=new JSONArray(text(r,"parking.json"));
+        JSONArray parkingList=new JSONArray(text(r,"parking.json"));
         minLon=r.bounds[0];minLat=r.bounds[1];maxLon=r.bounds[2];maxLat=r.bounds[3];regionName=r.name;
         JSONObject demo=region.optJSONObject("demo");if(demo!=null){JSONArray f=demo.getJSONArray("from"),t=demo.getJSONArray("to");demoFrom=new double[]{f.getDouble(0),f.getDouble(1)};demoTo=new double[]{t.getDouble(0),t.getDouble(1)};demoName=demo.optString("name",demoName).replaceFirst("^Demo to ","");/* areas downloaded before 1.0.2 */}JSONArray hc=region.optJSONArray("home");home=hc!=null?new double[]{hc.getDouble(0),hc.getDouble(1)}:null;
-        if(r.dir!=null&&RoadTiles.ready(r.dir)){roadsUri=Uri.fromFile(new File(new File(r.dir,RoadTiles.DIR),RoadTiles.MAJOR)).toString();roadTiles=new File(r.dir,RoadTiles.DIR);}else if(r.dir!=null){roadsUri=null;roadTiles=null;}else{roadsUri=uri(r,"roads.geojson");roadTiles=null;}roadsVersion++;if(!active)roadIndex=new RoadTiles.Index();/* mid-ride the old roads stay until the next area's are loaded (see followArea) */places=placeList;parking=parkingList;mergeSavedParking();
+        MapCells map=MapCells.open(home(r),source(r));cells=map;cellsVersion++;if(map!=null){roadIndex=new RoadTiles.Index(map);roadsFor=r;}else if(!active)roadIndex=new RoadTiles.Index();/* mid-ride the old roads stay until the next area's are ready (see followArea) */if(!active)places=Places.EMPTY;parking=parkingList;mergeSavedParking();
         shown=r;regionId=r.id;regionVersion++;context.getSharedPreferences("offline-region",0).edit().putString("shown",r.id).apply();
     }
     /** Place names and positions, streamed from places.json. */
-    private Places places(Region r)throws Exception{
+    private Places places(Region r)throws IOException{
         ArrayList<String> names=new ArrayList<>();double[] la=new double[1024],lo=new double[1024];int n=0;
-        try(android.util.JsonReader reader=json(r,"places.json")){
-            reader.beginArray();while(reader.hasNext()){String name=null;double a=0,b=0;reader.beginObject();while(reader.hasNext()){String k=reader.nextName();if("name".equals(k))name=reader.nextString();else if("lat".equals(k))a=reader.nextDouble();else if("lon".equals(k))b=reader.nextDouble();else reader.skipValue();}reader.endObject();
-                if(name==null)continue;if(n==la.length){la=Arrays.copyOf(la,n*2);lo=Arrays.copyOf(lo,n*2);}names.add(name);la[n]=a;lo[n]=b;n++;}
-            reader.endArray();
-        }
+        try(InputStream in=stream(r,"places.json")){MapJson j=new MapJson(in);
+            j.begin('[');while(j.more()){String name=null;double a=0,b=0;j.begin('{');while(j.more())switch(j.key()){case "name":if(j.peek()=='"')name=j.string();else j.skip();break;case "lat":a=j.number();break;case "lon":b=j.number();break;default:j.skip();}
+                if(name==null)continue;if(n==la.length){la=Arrays.copyOf(la,n*2);lo=Arrays.copyOf(lo,n*2);}names.add(name);la[n]=a;lo[n]=b;n++;}}
         return new Places(names,Arrays.copyOf(la,n),Arrays.copyOf(lo,n));
     }
-    private int lastNumber;
-    /** A 0/1 (or true/false) property; for "layer" the number itself is kept in lastNumber. */
-    private boolean flag(android.util.JsonReader reader)throws IOException{
-        switch(reader.peek()){case BOOLEAN:lastNumber=reader.nextBoolean()?1:0;break;case NUMBER:lastNumber=reader.nextInt();break;
-            case STRING:try{lastNumber=Integer.parseInt(reader.nextString().trim());}catch(NumberFormatException e){lastNumber=1;}break;default:reader.skipValue();lastNumber=0;}
-        return lastNumber!=0;}
-    /** The road lines the bike display draws, streamed from roads.geojson after the map is already usable. Worker thread. */
+    /** Where a pack keeps its map by square: its own folder, or app storage for one inside the APK. */
+    private File home(Region r){return r.dir!=null?r.dir:new File(context.getFilesDir(),"region-"+r.id);}
+    /** What a pack's map was built from, so it is built again when those files change; "" for a download that came by square. */
+    private static String source(Region r){File f=new File(r.dir,MapCells.ROADS_FILE);return r.asset!=null?"app "+BuildInfo.VERSION:f.isFile()?f.length()+":"+f.lastModified():"";}
+    /** What a pack can do without at first: half a million place names take a few seconds. Background thread. */
+    private void loadRest(Region r){
+        loadRoads(r);
+        try{if(shown!=r)return;Places p=places(r);p.index();if(shown==r){places=p;signal();}}catch(Throwable e){android.util.Log.w("Daanvia","Area places unavailable",e);}
+    }
+    /** Builds the map by square of a pack that came as whole files, after the pack is already usable. */
     private void loadRoads(Region r){
-        try{RoadTiles.Index index=new RoadTiles.Index();RoadTiles.Writer tiles=r.dir!=null&&!RoadTiles.ready(r.dir)?new RoadTiles.Writer(r.dir):null;
-            try(android.util.JsonReader reader=json(r,"roads.geojson")){
-                reader.beginObject();while(reader.hasNext()){String key=reader.nextName();if(!"features".equals(key)){reader.skipValue();continue;}reader.beginArray();while(reader.hasNext()){
-                    String name="",kind="";boolean bridge=false,tunnel=false;int layer=0;float[] pts=new float[64];int np=0;reader.beginObject();while(reader.hasNext()){String field=reader.nextName();
-                        if("properties".equals(field)){reader.beginObject();while(reader.hasNext()){String property=reader.nextName();if("name".equals(property))name=reader.nextString();else if("kind".equals(property))kind=reader.nextString().intern();/* a dozen distinct kinds, not one String per road */else if("bridge".equals(property))bridge=flag(reader);else if("tunnel".equals(property))tunnel=flag(reader);else if("layer".equals(property))layer=flag(reader)?lastNumber:0;else reader.skipValue();}reader.endObject();}
-                        else if("geometry".equals(field)){reader.beginObject();while(reader.hasNext()){if(!"coordinates".equals(reader.nextName())){reader.skipValue();continue;}reader.beginArray();while(reader.hasNext()){reader.beginArray();double longitude=reader.nextDouble(),latitude=reader.nextDouble();while(reader.hasNext())reader.skipValue();reader.endArray();if(np+2>pts.length)pts=Arrays.copyOf(pts,pts.length*2);pts[np++]=(float)latitude;pts[np++]=(float)longitude;}reader.endArray();}reader.endObject();}
-                        else reader.skipValue();
-                    }reader.endObject();index.add(new Road(Arrays.copyOf(pts,np),name,kind,bridge,tunnel,layer));if(tiles!=null)tiles.add(name,kind,bridge,tunnel,layer,pts,np);
-                }reader.endArray();}reader.endObject();
-            }
-            if(shown==r)roadIndex=index;
-            if(tiles!=null){tiles.finish();if(shown==r){roadsUri=Uri.fromFile(new File(new File(r.dir,RoadTiles.DIR),RoadTiles.MAJOR)).toString();roadTiles=new File(r.dir,RoadTiles.DIR);roadsVersion++;signal();}}
+        try{File home=home(r);if(MapCells.open(home,source(r))==null){MapCells map=MapCells.build(home,r.areas,file->stream(r,file),source(r));
+                if(shown==r){cells=map;roadIndex=new RoadTiles.Index(map);cellsVersion++;}}
+            // A download from before 1.0.3: everything in these is in the new files now, in a fifth of the space.
+            if(AreaStore.root(context).equals(home.getParentFile())){for(String file:MapCells.SOURCES)new File(home,file).delete();AreaStore.delete(new File(home,"road-tiles"));}
         }catch(Throwable e){android.util.Log.w("Daanvia","Area roads unavailable",e);}
         // Also after a failure: nothing more is coming, so a route waiting for these roads goes on without them.
         finally{if(shown==r){roadsFor=r;signal();}}
     }
     /** The area whose roads are in roadIndex; behind {@code shown} while the shown area's roads are still loading. */
     private volatile Region roadsFor;
-    /** The shown area's roads are loaded (or failed to load), so nearestRoads can find the road beside a spot. */
+    /** The shown area's roads can be read (or never will be), so nearestRoads can find the road beside a spot. */
     public boolean roadsReady(){Region r=shown;return r!=null&&roadsFor==r;}
-    /** Longest a route waits for the area's roads: a large area's roads.geojson takes a few seconds to read. */
+    /** Longest a route waits for the area's roads, while an older download's map is built by square. */
     static final long ROADS_WAIT_MS=20000;
     /** Checks {@code ready} every {@code stepMs} until it holds (true) or {@code timeoutMs} has passed (false). */
     static boolean await(java.util.function.BooleanSupplier ready,long timeoutMs,long stepMs){
@@ -281,16 +275,16 @@ public final class NavSession {
     private volatile String preferred;
     /** Show the downloaded area at a map position the rider is looking at, so panning into another area swaps its roads, search and parking in. One area is held in memory at a time. */
     public void showAt(double lat,double lon){if(!ready||active||routing)return;Region r=Region.at(regions,lat,lon);if(r==null||r==shown)return;
-        worker.execute(()->{if(active||r==shown)return;try{display(r);routeRegion=r;message(regionName+" offline · choose a destination");roads.execute(()->loadRoads(r));}catch(Throwable e){android.util.Log.e("Daanvia","Area switch failed",e);}});}
+        worker.execute(()->{if(active||r==shown)return;try{display(r);routeRegion=r;message(regionName+" offline · choose a destination");roads.execute(()->loadRest(r));}catch(Throwable e){android.util.Log.e("Daanvia","Area switch failed",e);}});}
     /** Drops an area's router, done once this returns: the caller may then move or delete the area's files. */
     public java.util.concurrent.Future<?> forget(String id){return worker.submit(()->close(engines.remove(id)));}
     /** A dropped router holds its graph in native memory, which only closing frees. */
     private static void close(Valhalla e){if(e!=null)try{e.close();}catch(Exception ignored){}}
     private void load(){try{
         List<Region> found=discover();regions=Collections.unmodifiableList(found);
-        if(found.isEmpty()){ready=false;noMap=true;shown=null;regionId="";regionVersion++;roadIndex=new RoadTiles.Index();roadTiles=null;roadsVersion++;places=Places.EMPTY;parking=new JSONArray();roadsUri=null;message("No map installed");return;}
+        if(found.isEmpty()){ready=false;noMap=true;shown=null;regionId="";regionVersion++;roadIndex=new RoadTiles.Index();cells=null;cellsVersion++;places=Places.EMPTY;parking=new JSONArray();message("No map installed");return;}
         noMap=false;
-        Region first=null;if(preferred!=null)for(Region r:found)if(r.id.equals(preferred))first=r;if(first==null){android.content.SharedPreferences cam=context.getSharedPreferences("ui",0);if(cam.contains("cam_lat"))first=Region.at(found,cam.getFloat("cam_lat",0),cam.getFloat("cam_lon",0));}if(first==null)first=choose(found);display(first);routeRegion=first;engine(first);ready=true;message(regionName+" offline · choose a destination");Region load=first;roads.execute(()->loadRoads(load));
+        Region first=null;if(preferred!=null)for(Region r:found)if(r.id.equals(preferred))first=r;if(first==null){android.content.SharedPreferences cam=context.getSharedPreferences("ui",0);if(cam.contains("cam_lat"))first=Region.at(found,cam.getFloat("cam_lat",0),cam.getFloat("cam_lon",0));}if(first==null)first=choose(found);display(first);routeRegion=first;engine(first);ready=true;message(regionName+" offline · choose a destination");Region load=first;roads.execute(()->loadRest(load));
     }catch(Throwable e){message("Offline region could not load: "+e.getClass().getSimpleName()+". Open Support.");android.util.Log.e("Daanvia","Offline load failed",e);}}
     public boolean inRegion(double a,double b){for(Region r:regions)if(r.contains(a,b))return true;return false;}
     volatile List<TripStop> tripStops=Collections.emptyList();
@@ -534,7 +528,7 @@ public final class NavSession {
     private volatile Region gatesFor;private volatile float[] gateXY=new float[0];
     /** The area's gate points (gates.json: gates, lift gates and guardhouse barriers that aren't open to all), as lat,lon pairs. Worker thread. */
     private float[] gates(Region r){if(r==gatesFor)return gateXY;float[] xy=new float[0];
-        try{JSONArray a=new JSONArray();for(Region part:r.parts.isEmpty()?Collections.singletonList(r):r.parts){try{JSONArray entries=new JSONArray(text(part,"gates.json"));for(int i=0;i<entries.length();i++)a.put(entries.get(i));}catch(FileNotFoundException ignored){}}xy=new float[a.length()*2];for(int i=0;i<a.length();i++){JSONObject g=a.getJSONObject(i);xy[i*2]=(float)g.getDouble("lat");xy[i*2+1]=(float)g.getDouble("lon");}}
+        try{int n=0;for(Region part:r.parts.isEmpty()?Collections.singletonList(r):r.parts)try(InputStream in=stream(part,"gates.json")){MapJson j=new MapJson(in);j.begin('[');while(j.more()){float la=Float.NaN,lo=Float.NaN;j.begin('{');while(j.more())switch(j.key()){case "lat":la=(float)j.number();break;case "lon":lo=(float)j.number();break;default:j.skip();}if(n==xy.length)xy=Arrays.copyOf(xy,Math.max(256,n*2));xy[n++]=la;xy[n++]=lo;}}catch(FileNotFoundException ignored){}xy=Arrays.copyOf(xy,n);}
         catch(Exception ignored){}  // areas downloaded before gates were mapped have none
         gatesFor=r;gateXY=xy;return xy;}
     /** Conservative geometry matches, not a count of guardhouses. A nearby driveway gate is not a route crossing.
@@ -577,7 +571,7 @@ public final class NavSession {
     private volatile boolean displayLoading;
     private void followArea(double lat,double lon){
         if(displayLoading)return;Region next=Region.at(regions,lat,lon);if(next==null||next==shown)return;
-        displayLoading=true;worker.execute(()->{try{if(active){display(next);refreshParking();signal();roads.execute(()->{loadRoads(next);signal();});}}catch(Exception e){android.util.Log.w("Daanvia","Could not show next area",e);}finally{displayLoading=false;}});
+        displayLoading=true;worker.execute(()->{try{if(active){display(next);refreshParking();signal();roads.execute(()->{loadRest(next);signal();});}}catch(Exception e){android.util.Log.w("Daanvia","Could not show next area",e);}finally{displayLoading=false;}});
     }
     /** The closest point on each of the nearest public-looking streets within {@code radius} m, nearest first, a named street counting 40 m closer. */
     private List<double[]> nearestRoads(double lat,double lon,int max,double radius){

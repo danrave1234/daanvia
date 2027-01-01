@@ -16,13 +16,13 @@ public final class Housekeeping {
     public static long run(Context c, boolean everything) {
         long freed = 0;
         File cache = c.getCacheDir(), files = c.getFilesDir();
-        // map downloads that never finished, or areas that were mid-merge when the app closed (checked here, right before
+        // map downloads that never finished (a recent one is kept, so it can go on from where it was), or areas that were mid-merge when the app closed (checked here, right before
         // deleting: a download that began after this run was queued must keep its half-written files, and the old copy it
         // just set aside as trash-…, which comes back if the swap fails)
         AreaStore.State st = AreaStore.state(); boolean downloading = st != null && st.running;
         if (!downloading) freed += remove(new File(cache, "area-download"));
         File[] regions = AreaStore.root(c).listFiles();
-        if (regions != null && !downloading) for (File d : regions) if (leftover(d.getName())) freed += remove(d);
+        if (regions != null && !downloading) for (File d : regions) if (leftover(d.getName()) && (everything || !AreaStore.unfinished(d))) freed += remove(d);
         // an app update that is already installed (or older than this version)
         // (in the app's files; before 0.9.44 they waited in the cache)
         for (File folder : new File[]{AppUpdate.folder(c), new File(cache, "updates")}) {

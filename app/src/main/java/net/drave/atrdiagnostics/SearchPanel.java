@@ -74,7 +74,7 @@ final class SearchPanel {
     // cleared at each rebuild: the screen's theme list doesn't grow with every keystroke.
     private final Gabi.Themer resultsTheme; private final Gabi.Kit rk;
     final LinearLayout panel; private final LinearLayout results; private final EditText field;
-    private SearchIndex index; private Lots lots; private volatile int searchToken; private int indexFor = -1;
+    private SearchIndex index; private Lots lots; private volatile int searchToken; private NavSession.Places indexFor;
     /** Town names over the whole country (bundled), to name chain branches and to jump the download frame. */
     SearchIndex towns;
     private final ArrayList<String> shownNames = new ArrayList<>(); private final ArrayList<double[]> shownSpots = new ArrayList<>();
@@ -127,21 +127,21 @@ final class SearchPanel {
     void hide() { Gabi.show(panel, false, k.dp(16)); }
 
     // ---------------------------------------------------------------- the area's places
-    /** Build the search index (and parking) of the active area, once per area, off the main thread. */
+    /** Take over the active area's places, with its parking, once they are in (NavSession.loadRest). Cheap to ask again. */
     void index() {
-        if (!s.ready || indexFor == s.regionVersion) return;
-        int version = s.regionVersion; indexFor = version;
         NavSession.Places places = s.places;
+        if (!s.ready || places == indexFor || places == NavSession.Places.EMPTY) return;
+        indexFor = places;
         worker.execute(() -> {
-            SearchIndex built = new SearchIndex(places.names, places.lat, places.lon);
+            SearchIndex built = places.index();
             Lots parking = null;
             try { parking = new Lots(s.regionText("lots.json")); } catch (Exception ignored) {}
             Lots loaded = parking;
-            ui.post(() -> { if (version != s.regionVersion) return; index = built; lots = loaded; host.onIndexed(); });
+            ui.post(() -> { if (places != s.places) return; index = built; lots = loaded; host.onIndexed(); });
         });
     }
     /** Another area became active: forget the old one's places and drop searches still running on it. */
-    void reset() { index = null; lots = null; searchToken++; }
+    void reset() { index = null; lots = null; indexFor = null; searchToken++; }
     /** A place saved before branches were named ("Jollibee"), named the way search names it now ("Jollibee · EDSA, Makati"). */
     String branchName(String name, double lat, double lon) {
         SearchIndex idx = index; if (idx == null || name.contains(" · ") || idx.copies(name) < 2) return name;
@@ -169,6 +169,7 @@ final class SearchPanel {
         if (index == null) { showResults(q, null); searchOnline(token, q, fromLat, fromLon); return; }
         SearchIndex idx = index;
         worker.execute(() -> {
+            if (token != searchToken) return;  // typed on: each letter would otherwise wait for the searches before it
             List<SearchIndex.Hit> found = idx.search(q, fromLat, fromLon, 30); int[] hits = new int[found.size()]; String[] near = new String[found.size()];
             for (int i = 0; i < hits.length; i++) { hits[i] = found.get(i).i; near[i] = found.get(i).near; }
             // Branches of a chain, all called "Jollibee" on the map, are named after their road and town.

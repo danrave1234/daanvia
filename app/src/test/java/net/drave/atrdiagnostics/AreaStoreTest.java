@@ -9,26 +9,71 @@ public class AreaStoreTest {
     @Test public void frameSelectsTouchedCellsAndCountsSharedTilesOnce() throws Exception{
         AreaStore.Catalog c=AreaStore.parse(INDEX);
         AreaStore.Selection s=AreaStore.select(c,10.28,123.85,10.40,124.05,10.31,123.89);
-        assertEquals(2,s.cells.size());assertEquals(8000000+4000000+2000000+1000000,s.bytes);assertEquals("Cebu City",s.label);assertFalse(s.tooBig());
+        assertEquals(2,s.cells.size());assertEquals(8000000+4000000+2000000+1000000,s.bytes);assertEquals("Cebu City",s.label);
         assertTrue(s.widthKm>20&&s.widthKm<23);assertTrue(s.heightKm>12&&s.heightKm<14);assertEquals("14 MB",s.sizeLabel());}
-    @Test public void seaAndHugeAreasCannotDownload() throws Exception{
-        AreaStore.Catalog c=AreaStore.parse(INDEX);
-        assertTrue(AreaStore.select(c,11.0,125.0,11.2,125.2,11.1,125.1).cells.isEmpty());
-        assertTrue(AreaStore.select(c,14.5,120.8,14.7,120.9,14.6,120.85).tooBig());}
+    @Test public void openSeaHasNothingToDownload() throws Exception{
+        assertTrue(AreaStore.select(AreaStore.parse(INDEX),11.0,125.0,11.2,125.2,11.1,125.1).cells.isEmpty());}
+    @Test public void onlyThePhonesFreeSpaceLimitsAnArea() throws Exception{
+        AreaStore.Selection all=AreaStore.select(AreaStore.parse(INDEX),5,115,20,130,12,122);
+        assertEquals("the whole map in one go",3,all.cells.size());assertEquals("Philippines",all.label);assertEquals(48_000_000,all.bytes);
+        assertEquals("unpacked it takes 2.6 times the download",124_800_000,all.onPhone());
+        assertTrue(all.fits(200L<<20));assertFalse("50 MB stay free",all.fits(160L<<20));
+        assertEquals("119 MB",AreaStore.size(all.onPhone()));assertEquals("1.5 GB",AreaStore.size(1536L<<20));assertEquals("1 MB",AreaStore.size(5));}
+    private static final double[][] BOXES={{123.5,10,124,10.5},{124,10,124.5,10.5}};
+    private static String road(String name,double lon){return "{\"type\":\"Feature\",\"properties\":{\"name\":\""+name+"\",\"kind\":\"residential\"},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[["+lon+",10.301],["+(lon+0.001)+",10.302]]}}";}
+    private static String features(String... f){return "{\"type\":\"FeatureCollection\",\"features\":["+String.join(",",f)+"]}";}
+    private static File[] cells(File dir) throws IOException{return new File[]{
+        zip(dir,"a.zip","valhalla/2/000/1.gph","T1","roads.geojson",features(road("A",123.9)),"places.json","[{\"name\":\"X\"}]"),
+        zip(dir,"b.zip","valhalla/2/000/2.gph","T2","roads.geojson",features(road("B",124.1),road("C",124.1)),"places.json","[]"),
+        zip(dir,"c.zip","valhalla/1/000/3.gph","T3"),
+        zip(dir,"d.zip","places.json"," [ {\"name\":\"Y\"} ] ","lots.json","[{\"id\":1}]")};}
+    private static void assertWhole(File out) throws IOException{
+        assertTrue(new File(out,"valhalla/2/000/1.gph").isFile()&&new File(out,"valhalla/2/000/2.gph").isFile()&&new File(out,"valhalla/1/000/3.gph").isFile());
+        java.util.TreeSet<String> names=new java.util.TreeSet<>();for(NavSession.Road r:new RoadTiles.Index(MapCells.open(out,"")).near(10.2,123.8,10.4,124.2))names.add(r.name);
+        assertEquals("[A, B, C]",names.toString());assertFalse("roads are kept by square only",new File(out,"roads.geojson").exists());
+        assertEquals("[{\"name\":\"X\"},{\"name\":\"Y\"}]",AreaStore.readFile(new File(out,"places.json")));
+        assertEquals("[{\"id\":1}]",AreaStore.readFile(new File(out,"lots.json")));assertEquals("[]",AreaStore.readFile(new File(out,"gates.json")));}
     @Test public void mergedCellsMakeOneValidAreaFolder() throws Exception{
-        File dir=java.nio.file.Files.createTempDirectory("area").toFile();
-        File z1=zip(dir,"a.zip","valhalla/2/000/1.gph","T1","roads.geojson","{\"type\":\"FeatureCollection\",\"features\":[{\"a\":1}]}","places.json","[{\"name\":\"X\"}]");
-        File z2=zip(dir,"b.zip","valhalla/2/000/2.gph","T2","roads.geojson","{\"type\":\"FeatureCollection\",\"features\":[{\"b\":2},{\"c\":3}]}","places.json","[]");
-        File out=new File(dir,"area");out.mkdirs();
-        AreaStore.Merger m=new AreaStore.Merger(out);m.add(z1);m.add(z2);m.close();
-        assertTrue(new File(out,"valhalla/2/000/1.gph").isFile()&&new File(out,"valhalla/2/000/2.gph").isFile());
-        assertEquals("{\"type\":\"FeatureCollection\",\"features\":[{\"a\":1},{\"b\":2},{\"c\":3}]}",AreaStore.readAll(new FileInputStream(new File(out,"roads.geojson"))));
-        assertEquals("[{\"name\":\"X\"}]",AreaStore.readAll(new FileInputStream(new File(out,"places.json"))));
-        assertEquals("[]",AreaStore.readAll(new FileInputStream(new File(out,"lots.json"))));}
+        File dir=java.nio.file.Files.createTempDirectory("area").toFile(),out=new File(dir,"area");out.mkdirs();File[] z=cells(dir);
+        AreaStore.Merger m=new AreaStore.Merger(out,BOXES,null);m.add(z[2],-1);m.add(z[0],0);m.add(z[1],1);m.add(z[3],1);m.finish();
+        assertWhole(out);}
+    @Test public void aDownloadCutOffHalfwayGoesOnFromThere() throws Exception{
+        File dir=java.nio.file.Files.createTempDirectory("area").toFile(),root=new File(dir,"regions"),out=new File(root,"area-1.building");out.mkdirs();File[] z=cells(dir);
+        AreaStore.Merger m=new AreaStore.Merger(out,BOXES,null);m.add(z[2],-1);m.add(z[0],0);
+        org.json.JSONObject had=new org.json.JSONObject().put("files","f").put("parts",2).put("lengths",m.lengths());write(new File(out,"progress.json"),had.toString());
+        assertNull("an update goes on by itself, it isn't offered",AreaStore.unfinished(root,AreaStore.parse(INDEX)));
+        had.put("name","Cebu area").put("cells",new org.json.JSONArray().put("c2").put("c1")).put("home",new org.json.JSONArray().put(10.3).put(123.9)).put("done",3000000).put("total",12000000);write(new File(out,"progress.json"),had.toString());
+        AreaStore.Unfinished u=AreaStore.unfinished(root,AreaStore.parse(INDEX));assertEquals("Cebu area",u.name);assertEquals(25,u.percent);assertEquals(9000000,u.left);assertEquals(2,u.cells.size());assertEquals(10.3,u.home[0],0);
+        assertNull("the maps were rebuilt with other squares",AreaStore.unfinished(root,AreaStore.parse(INDEX.replace("\"id\":\"c2\"","\"id\":\"c2a\""))));
+        assertEquals(out,AreaStore.begun(root,"f"));assertNull("other squares are another download",AreaStore.begun(root,"g"));assertTrue(AreaStore.unfinished(out));
+        m.add(z[3],1);m.close();  // cut off here: this file was added but not noted, so it comes again
+        AreaStore.Merger again=new AreaStore.Merger(out,BOXES,had);again.add(z[1],1);again.add(z[3],1);again.finish();
+        assertWhole(out);
+        write(new File(out,"places.json"),"");assertNull("a file shorter than noted was never written out",AreaStore.begun(root,"f"));
+        new File(out,"progress.json").setLastModified(System.currentTimeMillis()-4*24*3600_000L);assertFalse("old leftovers go",AreaStore.unfinished(out));}
+    @Test public void filesComeInOrderAndAShortDropIsTriedAgain() throws Exception{
+        java.util.Map<String,Integer> asked=new java.util.concurrent.ConcurrentHashMap<>();
+        java.net.ServerSocket server=new java.net.ServerSocket(0,50,java.net.InetAddress.getByName("127.0.0.1"));
+        Thread serving=new Thread(()->{while(true)try(java.net.Socket x=server.accept()){BufferedReader in=new BufferedReader(new InputStreamReader(x.getInputStream()));String f=in.readLine().split(" ")[1].substring(1);while(!in.readLine().isEmpty()){}
+            int n=asked.merge(f,1,Integer::sum);String code=f.equals("gone.zip")?"404 Not Found":f.equals("p2.zip")&&n==1?"503 Busy":"200 OK";
+            x.getOutputStream().write(("HTTP/1.1 "+code+"\r\nContent-Length: "+f.length()+"\r\nConnection: close\r\n\r\n"+f).getBytes("UTF-8"));}catch(IOException closed){if(server.isClosed())return;}});
+        serving.start();File cache=new File(java.nio.file.Files.createTempDirectory("fetch").toFile(),"c");String from="http://127.0.0.1:"+server.getLocalPort()+"/";long[] got={0};
+        try{
+            java.util.List<AreaStore.Part> parts=new java.util.ArrayList<>();for(int i=0;i<9;i++)parts.add(new AreaStore.Part("p"+i+".zip","",6,i));
+            try(AreaStore.Fetcher f=new AreaStore.Fetcher(from,cache,parts,100,d->got[0]=d)){for(int i=0;i<9;i++)assertEquals("p"+i+".zip",AreaStore.readFile(f.next()));}
+            assertEquals("what an earlier try had plus nine files of six bytes, none counted twice",154,got[0]);assertEquals(2,(int)asked.get("p2.zip"));assertFalse(cache.exists());
+            try(AreaStore.Fetcher f=new AreaStore.Fetcher(from,cache,java.util.Collections.singletonList(new AreaStore.Part("gone.zip","",6,0)),0,d->{})){f.next();fail("a missing file");}catch(AreaStore.Missing expected){}
+            assertEquals("not worth asking again",1,(int)asked.get("gone.zip"));
+        }finally{server.close();}}
+    @Test public void thePracticeRideGoesToAPlaceAboutThreeKilometresAway() throws Exception{
+        File f=new File(java.nio.file.Files.createTempDirectory("demo").toFile(),"places.json");
+        write(f,"[{\"name\":\"Near\",\"lat\":10.301,\"lon\":123.9},{\"name\":\"Right\",\"lon\":123.9,\"lat\":10.327},{\"name\":\"Far\",\"lat\":10.5,\"lon\":123.9}]");
+        org.json.JSONObject d=AreaStore.demo(f,new double[]{10.3,123.9});assertEquals("Right",d.getString("name"));assertEquals(10.327,d.getJSONArray("to").getDouble(0),1e-9);
+        write(f,"[]");assertNull(AreaStore.demo(f,new double[]{10.3,123.9}));}
     @Test public void zipEscapesAreRejected() throws Exception{
         File dir=java.nio.file.Files.createTempDirectory("area").toFile();File z=zip(dir,"evil.zip","valhalla/../../evil.gph","X");
-        File out=new File(dir,"area");out.mkdirs();AreaStore.Merger m=new AreaStore.Merger(out);
-        try{m.add(z);fail("escape accepted");}catch(IOException expected){}finally{m.close();}}
+        File out=new File(dir,"area");out.mkdirs();AreaStore.Merger m=new AreaStore.Merger(out,BOXES,null);
+        try{m.add(z,0);fail("escape accepted");}catch(IOException expected){}finally{m.close();}}
     @Test public void catalogKnowsItsGeneration() throws Exception{
         assertEquals("",AreaStore.parse(INDEX).generation);
         AreaStore.Catalog g=AreaStore.parse(INDEX.replace("\"version\":2,","\"version\":2,\"generation\":\"g20261101T000000Z\",\"package_schema\":3,").replace("cell_123.75_10.25.zip","cell_123.75_10.25-3f2a9c1d07e4.zip"));

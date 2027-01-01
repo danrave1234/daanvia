@@ -7,7 +7,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * Every web request Daanvia makes (map and update downloads, search, Overpass, log upload) goes through here, so they
@@ -74,9 +74,9 @@ final class Http {
     /**
      * Download to {@code to}: written as "to.part", checked against {@code sha256} (when given) and only then renamed, so
      * a file at {@code to} is always whole. A failed, cut-short or damaged download leaves nothing behind. Setting
-     * {@code cancel} stops it at the next read. {@code progress} hears every 256 KB (not at the end).
+     * {@code stop} turning true stops it at the next read. {@code progress} hears every 256 KB (not at the end).
      */
-    static void download(String url, File to, String sha256, AtomicBoolean cancel, Progress progress, int connectMs, int readMs) throws IOException {
+    static void download(String url, File to, String sha256, BooleanSupplier stop, Progress progress, int connectMs, int readMs) throws IOException {
         File part = part(to); boolean ok = false;
         try {
             HttpURLConnection c = open(url, connectMs, readMs);
@@ -87,7 +87,7 @@ final class Http {
                 try (InputStream in = c.getInputStream(); OutputStream out = new BufferedOutputStream(new FileOutputStream(part), 1 << 16)) {
                     byte[] b = new byte[1 << 16]; int n;
                     while ((n = in.read(b)) > 0) {
-                        if (cancel != null && cancel.get()) throw new IOException("Download cancelled");
+                        if (stop != null && stop.getAsBoolean()) throw new IOException("Download cancelled");
                         out.write(b, 0, n); sha.update(b, 0, n);
                         done += n; if (progress != null && done - last > 256 * 1024) { last = done; progress.update(done, total); }
                     }

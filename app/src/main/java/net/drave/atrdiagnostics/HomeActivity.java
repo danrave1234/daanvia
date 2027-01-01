@@ -57,7 +57,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private LinearLayout explore, savedBox, recentsBox; private TextView exploreStatus; private Bookmarks bookmarks;
     // save place
     private LinearLayout saveSheet; private EditText saveName; private TextView saveSub; private double saveLat, saveLon;
-    private boolean overview, suggestedOutside;
+    private boolean suggestedOutside;
     private final AreaStore.Listener areas = this::onArea;
     private final AppUpdate.Listener updates = this::onAppUpdate; private boolean updateOffered;
     // bike
@@ -297,7 +297,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         });
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) debugLayers();
         UiSettings u = map.getUiSettings(); u.setCompassEnabled(false); u.setLogoEnabled(false); u.setAttributionEnabled(false);
-        map.setMinZoomPreference(5); map.setMaxZoomPreference(19.5);
+        map.setMinZoomPreference(4.2); map.setMaxZoomPreference(19.5);  // the whole country fits in the download frame
         android.content.SharedPreferences prefs = getSharedPreferences("ui", 0);
         if (prefs.contains("cam_lat")) { centeredOnRegion = true; map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(prefs.getFloat("cam_lat", 0), prefs.getFloat("cam_lon", 0)), prefs.getFloat("cam_zoom", 13))); }
         else map.moveCamera(CameraUpdateFactory.newLatLngZoom(new LatLng(12.3, 122.6), 5.2));
@@ -314,15 +314,15 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             if (mode == Mode.EXPLORE || mode == Mode.PIN) { LatLng t = map.getCameraPosition().target; s.showAt(t.getLatitude(), t.getLongitude()); }
         });
         map.addOnCameraMoveStartedListener(reason -> {
-            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) { userMovedMap = true; centerOnFix = false; }
+            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) { userMovedMap = true; centerOnFix = false; if (mode == Mode.SELECT) picker.moved(); }
             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE && mode == Mode.RIDE && ride.following()) { ride.unfollow(); paintLocateFab(); }
         });
     }
 
     private void installLayers() {
         if (layersReady || style == null) return;
-        MapStyle.install(this, style, s.roadsUri); MapStyle.paint(style, theme.palette, coastline); MapStyle.placesWhileRiding(style, mode == Mode.RIDE); layersReady = true; shownRegion = s.regionVersion; loadLandcover(); loadOverview();
-        painter.ready(style);
+        MapStyle.install(this, style); coastline |= s.cells != null; MapStyle.paint(style, theme.palette, coastline); MapStyle.placesWhileRiding(style, mode == Mode.RIDE); layersReady = true; shownRegion = s.regionVersion; loadOverview();
+        painter.ready(style); painter.loadCells();
         if (s.ready) { search.index(); paintRecents(); }
     }
     private void loadOverview() {
@@ -334,7 +334,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             if (townJson != null) try { JSONArray a = new JSONArray(townJson); ArrayList<String> n = new ArrayList<>(); double[] la = new double[a.length()], lo = new double[a.length()];
                 for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); n.add(o.optString("name")); la[i] = o.optDouble("lat"); lo[i] = o.optDouble("lon"); } t = new SearchIndex(n, la, lo); } catch (JSONException ignored) {}
             String j = json; SearchIndex tw = t;
-            ui.post(() -> { search.towns = tw; if (j == null || style == null) return; src(MapStyle.OVERVIEW).setGeoJson(j); overview = true; coastline = true; MapStyle.paint(style, theme.palette, true); });
+            ui.post(() -> { search.towns = tw; if (j == null || style == null) return; src(MapStyle.OVERVIEW).setGeoJson(j); coastline = true; MapStyle.paint(style, theme.palette, true); });
         });
     }
     /** First time an area is ready: frame it, unless the rider is already looking somewhere inside it. */
@@ -345,22 +345,8 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void regionChanged() {
         if (!layersReady || shownRegion == s.regionVersion) return;
         shownRegion = s.regionVersion;
-        painter.loadRoads(); search.reset(); search.index(); loadLandcover(); paintRecents();
+        painter.loadCells(); search.reset(); search.index(); paintRecents();
         if (s.ready) centerOnArea();
-    }
-    private void loadLandcover() {
-        worker.execute(() -> {
-            String land = null, water = null;
-            try { land = s.regionText("land.geojson"); } catch (Exception ignored) {}
-            try { water = s.regionText("water.geojson"); } catch (Exception ignored) {}
-            String l = land, w = water;
-            ui.post(() -> {
-                if (style == null || !layersReady) return;
-                if (l == null) src(MapStyle.LAND).setGeoJson(MapStyle.empty()); else src(MapStyle.LAND).setGeoJson(l);
-                if (w == null) src(MapStyle.WATER).setGeoJson(MapStyle.empty()); else src(MapStyle.WATER).setGeoJson(w);
-                coastline = l != null || overview; MapStyle.paint(style, theme.palette, coastline);
-            });
-        });
     }
     private GeoJsonSource src(String id) { return style == null ? null : (GeoJsonSource)style.getSource(id); }
 
@@ -804,7 +790,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
             // A named place within 60 m ("Parking lot near Gaisano Country Mall") tells look-alike lots apart best; else the street.
             String place = nearestPlace(l.lat, l.lon, 60), street = place == null ? Branches.street(l.lat, l.lon, s.roadIndex, 150) : null;
             where = place != null ? " near " + place : street != null ? " · " + street : "";
-            if (place != null || s.roadsReady()) lotStreets.put(l.id, where);  // the street isn't known until the area's roads are read
+            if (place != null || s.roadsReady() && s.places != NavSession.Places.EMPTY) lotStreets.put(l.id, where);  // neither is known until the area's places and roads are in
         }
         return n + where;
     }
@@ -825,7 +811,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
     private void paintArrivalParking(boolean mine) {
         int lots = mine ? s.nearbyParking.size() : 0; parkRow.setVisibility(lots > 0 ? View.VISIBLE : View.GONE);
         if (lots == 0) { parkShown = null; parkOpen = false; return; }
-        List<Object> now = Arrays.asList(s.nearbyParking, destLat, destLon, parkOpen, theme.palette, s.roadsReady()); if (now.equals(parkShown)) return; parkShown = now;
+        List<Object> now = Arrays.asList(s.nearbyParking, destLat, destLon, parkOpen, theme.palette, s.roadsReady(), s.places); if (now.equals(parkShown)) return; parkShown = now;
         parkText.setText(lots + " parking " + (lots == 1 ? "spot" : "spots") + " near arrival"); parkAll.setVisibility(lots > 2 ? View.VISIBLE : View.GONE); parkAll.setText(parkOpen ? "Show fewer" : "See all");
         List<Lots.Lot> near = new ArrayList<>(); for (JSONObject o : s.nearbyParking) near.add(new Lots.Lot(o));
         Lots.rank(near, destLat, destLon); parkList.removeAllViews(); parkTheme.clear();
@@ -1426,7 +1412,7 @@ public final class HomeActivity extends Activity implements DashboardLink.Host {
         if (mode == Mode.FIND_BIKE) paintFind();
         mirrorRow.setVisibility(StreamService.mirroring ? View.VISIBLE : View.GONE);
         ride.paint(mode == Mode.RIDE);
-        painter.checkRoads();
+        painter.checkCells();
         paintMap();
         followFirstFix();
     }

@@ -57,7 +57,7 @@ final class MapStyle {
     static final String[] DRAWN = concat(MINOR, TERTIARY, SECONDARY, PRIMARY);
     private static String[] concat(String[]... parts) { ArrayList<String> all = new ArrayList<>(); for (String[] p : parts) all.addAll(Arrays.asList(p)); return all.toArray(new String[0]); }
 
-    static void install(Context c, Style st, String roadsUri) {
+    static void install(Context c, Style st) {
         // Country overview (bundled): land and main roads, so riders can find their area before any map is downloaded.
         st.addSource(new GeoJsonSource(OVERVIEW, new GeoJsonOptions().withMaxZoom(9)));
         st.addLayer(new FillLayer("overview-land", OVERVIEW).withFilter(eq(get("kind"), literal("land"))).withProperties(fillAntialias(true)));
@@ -71,9 +71,9 @@ final class MapStyle {
         online(st, new FillLayer("online-water", ONLINE).withProperties(fillAntialias(true)), "water", 0);
         online(st, new FillLayer("online-park", ONLINE).withFilter(match(get("class"), literal(false), stop("park", true), stop("nature_reserve", true), stop("wood", true), stop("grass", true), stop("forest", true))).withProperties(fillOpacity(0.55f)), "park", 11);
         online(st, new FillLayer("online-building", ONLINE).withProperties(fillAntialias(true)), "building", 15);
-        // A downloaded area's roads are tens of megabytes: tile them only up to zoom 14 and let MapLibre stretch those tiles
-        // when zoomed in, instead of re-cutting the whole file at every zoom while the rider pans.
-        GeoJsonSource roads = new GeoJsonSource(ROADS, new GeoJsonOptions().withMaxZoom(14).withTolerance(0.45f)); st.addSource(roads); roads(roads, roadsUri);
+        // Main roads and streets, of the squares on screen (MapPainter). Main roads are tiled only up to zoom 14 and MapLibre
+        // stretches those tiles when zoomed in, instead of re-cutting several megabytes at every zoom while the rider pans.
+        st.addSource(new GeoJsonSource(ROADS, new GeoJsonOptions().withMaxZoom(14).withTolerance(0.45f)));
         st.addSource(new GeoJsonSource(ROADS_NEAR, new GeoJsonOptions().withMaxZoom(15).withTolerance(0.45f)));
         LineLayer path = new LineLayer("road-path", ROADS_NEAR).withFilter(kinds(PATHS)).withProperties(lineWidth(width(15, 0.8f, 18, 2.4f)), lineDasharray(new Float[]{1.2f, 1.6f}));
         path.setMinZoom(15);
@@ -172,12 +172,6 @@ final class MapStyle {
         else if (layer instanceof CircleLayer) ((CircleLayer)layer).setSourceLayer(sourceLayer);
         layer.setMinZoom(minZoom); st.addLayer(layer);
     }
-    /** Point the roads layer at the area's file; MapLibre reads and parses it on its own thread. */
-    static void roads(GeoJsonSource src, String uri) {
-        if (src == null) return;
-        if (uri == null) src.setGeoJson(empty()); else try { src.setUri(new java.net.URI(uri)); } catch (java.net.URISyntaxException e) { src.setGeoJson(empty()); }
-    }
-
     private static void addRoad(Style st, String id, String[] kinds, Expression fill, Expression casing, float caseMinZoom) { addRoad(st, id, kinds, fill, casing, caseMinZoom, ROADS); }
     private static void addRoad(Style st, String id, String[] kinds, Expression fill, Expression casing, float caseMinZoom, String source) {
         Expression level = all(kinds(kinds), not(has("bridge")), not(has("tunnel")));

@@ -17,28 +17,32 @@ public final class SearchIndex {
     public static final class Hit { public final int i; public final String near; Hit(int i, String near) { this.i = i; this.near = near; } }
 
     public SearchIndex(List<String> names, double[] lat, double[] lon) {
-        HashMap<String, List<Integer>> kept = new HashMap<>(); ArrayList<Integer> order = new ArrayList<>();
-        for (int i = 0; i < names.size(); i++) {
-            String n = names.get(i); if (n == null || n.trim().isEmpty()) continue;
-            List<Integer> same = kept.computeIfAbsent(n, x -> new ArrayList<>()); boolean dup = false;
-            for (int j : same) if (GeoMath.distance(lat[j], lon[j], lat[i], lon[i]) < SAME_PLACE_METERS) { dup = true; break; }
-            if (dup) continue;
-            same.add(i); order.add(i);
+        // Half a million places in the biggest areas: each name's places are chained by number (the one before, -1 for none)
+        // instead of in a list per name.
+        HashMap<String, Integer> last = new HashMap<>(); int[] before = new int[names.size()], order = new int[names.size()]; int n = 0;
+        for (int i = 0; i < before.length; i++) {
+            String name = names.get(i); if (name == null || name.trim().isEmpty()) continue;
+            int first = last.getOrDefault(name, -1), j = first;
+            while (j >= 0 && GeoMath.distance(lat[j], lon[j], lat[i], lon[i]) >= SAME_PLACE_METERS) j = before[j];
+            if (j >= 0) continue;
+            before[i] = first; last.put(name, i); order[n++] = i;
         }
-        int n = order.size(); this.names = new String[n]; this.lat = new double[n]; this.lon = new double[n]; this.folded = new String[n];
-        for (int k = 0; k < n; k++) { int i = order.get(k); this.names[k] = names.get(i); this.lat[k] = lat[i]; this.lon[k] = lon[i]; this.folded[k] = fold(names.get(i)); }
+        this.names = new String[n]; this.lat = new double[n]; this.lon = new double[n]; this.folded = new String[n];
+        for (int k = 0; k < n; k++) { int i = order[k]; this.names[k] = names.get(i); this.lat[k] = lat[i]; this.lon[k] = lon[i]; this.folded[k] = fold(this.names[k]); }
         // A chain has branches across town; a mall mapped twice (its building and a point inside) is still one place.
-        HashMap<String, List<Integer>> spots = new HashMap<>();
+        last.clear();
         for (int k = 0; k < n; k++) {
-            List<Integer> seen = spots.computeIfAbsent(this.folded[k], x -> new ArrayList<>()); boolean near = false;
-            for (int j : seen) if (GeoMath.distance(this.lat[j], this.lon[j], this.lat[k], this.lon[k]) < CHAIN_METERS) { near = true; break; }
-            if (!near) { seen.add(k); copies.merge(this.folded[k], 1, Integer::sum); }
+            int first = last.getOrDefault(this.folded[k], -1), j = first;
+            while (j >= 0 && GeoMath.distance(this.lat[j], this.lon[j], this.lat[k], this.lon[k]) >= CHAIN_METERS) j = before[j];
+            if (j >= 0) continue;
+            before[k] = first; last.put(this.folded[k], k); if (first >= 0) copies.merge(this.folded[k], 2, (had, two) -> had + 1);
         }
     }
 
+    /** Only the names with more than one: most have just the one. */
     private final HashMap<String, Integer> copies = new HashMap<>();
     /** How many places at least 1 km apart have this name: more than one means a chain whose branches need telling apart (see Branches). */
-    public int copies(String name) { Integer n = copies.get(fold(name)); return n == null ? 0 : n; }
+    public int copies(String name) { return copies.getOrDefault(fold(name), 1); }
 
     /** What riders type for a name the map spells another way ("7/11", "711" for 7-Eleven). The query as typed otherwise. */
     public static String alias(String q) {
@@ -49,7 +53,19 @@ public final class SearchIndex {
         }
     }
 
+    /** Lower case, without accents or punctuation: "Osmeña Blvd." is "osmena blvd". */
     public static String fold(String s) {
+        // Plain letters, nearly every name, don't need the accents taken off, which takes ten times as long.
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i); if (c > 126) return foldAccents(s);
+            if (c >= 'A' && c <= 'Z') c += 32;
+            if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9') b.append(c); else if (b.length() > 0 && b.charAt(b.length() - 1) != ' ') b.append(' ');
+        }
+        if (b.length() > 0 && b.charAt(b.length() - 1) == ' ') b.setLength(b.length() - 1);
+        return b.toString();
+    }
+    private static String foldAccents(String s) {
         String n = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
         return n.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9 ]+", " ").replaceAll(" +", " ").trim();
     }
