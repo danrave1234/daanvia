@@ -156,9 +156,8 @@ the rider is sent to Android's Notification access screen; the app shows one.
    Promo codes, created 2027-01-01) has 30 one-time codes, usable from 2027-01-01 8:00 AM to 2027-03-31 11:00 PM
    Philippine time (the Console shows GMT). The number can't be changed later; make another promotion for more, up to
    500 codes a quarter. "Download codes" on its page gives the list. Never put the codes in this public repo.
-   Google's community guide recommends codes for this, but Google's help pages don't confirm it for closed tests, so
-   try one code with one tester first. If it fails: a sale at ₱0 (Play limits how long), or testers buy for ₱99 and
-   you refund them from Order management.
+   A code makes the app free in the closed test: confirmed by the first tester on 2027-01-03. Send the join link and the
+   code only after the tester's address is on the list, or the link says they aren't invited.
    Testers should keep the app installed and use it often: the same guide says Google can ask for more testing when
    they don't.
    Someone opted in to the internal test can't get the closed test: they leave the internal one first, then join the
@@ -168,8 +167,9 @@ the rider is sent to Android's Notification access screen; the app shows one.
 Closed track "Closed testing - Alpha", set up 2026-12-21 and saved (it waits in Publishing overview):
 
 - Countries: Philippines only.
-- Testers: the email list "Daanvia internal" (only you) for now. Email lists and Google Groups are either/or on a
-  track, so riders go into a second email list, or the track switches to a Google Group.
+- Testers: riders go into the email list "Daanvia testers", approved for this track 2027-01-02. Putting a new list on the
+  track needs a review; adding an address to a list that is already on it works at once. "Daanvia internal" is on the
+  track too. Email lists and Google Groups are either/or.
 - Feedback: the public support email.
 - Release 1.0.1 (87): saved 2026-12-21, "Not yet sent for review". Play won't save a draft until it has a bundle,
   so the bundle goes in on the release page. Its only warning is that the bundle has native code without debug
